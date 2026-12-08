@@ -1,15 +1,11 @@
+var CACHE_BUST = 'v=5';
 var Module = {
+  locateFile: function (path, prefix) {
+    return prefix + path + (/\.wasm$/.test(path) ? '?' + CACHE_BUST : '');
+  },
   _pano_present: function (ptr, w, h) {
-    var heap = HEAPU8;
-    var rgba = new Uint8ClampedArray(w * h * 4);
-    for (var i = 0; i < w * h; ++i) {
-      var v = (heap[ptr + i * 4] | (heap[ptr + i * 4 + 1] << 8) | (heap[ptr + i * 4 + 2] << 16));
-      rgba[i * 4] = (v >> 16) & 255;
-      rgba[i * 4 + 1] = (v >> 8) & 255;
-      rgba[i * 4 + 2] = v & 255;
-      rgba[i * 4 + 3] = 255;
-    }
-    ctx.putImageData(new ImageData(rgba, w, h), 0, 0);
+    var view = new Uint8ClampedArray(HEAPU8.buffer, ptr, w * h * 4);
+    ctx.putImageData(new ImageData(view, w, h), 0, 0);
   },
   onRuntimeInitialized: function () {
     ready = true;

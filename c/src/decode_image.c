@@ -47,7 +47,7 @@ static void tonemap_rgba8(unsigned char *dst, const float *src, int n, int ch, f
         dst[i * 4 + 0] = (unsigned char)(clampf(srgb_encode(aces(src[i * ch + 0] * exposure)), 0.0f, 1.0f) * 255.0f + 0.5f);
         dst[i * 4 + 1] = (unsigned char)(clampf(srgb_encode(aces(src[i * ch + 1] * exposure)), 0.0f, 1.0f) * 255.0f + 0.5f);
         dst[i * 4 + 2] = (unsigned char)(clampf(srgb_encode(aces(src[i * ch + 2] * exposure)), 0.0f, 1.0f) * 255.0f + 0.5f);
-        dst[i * 4 + 3] = ch == 4 ? (unsigned char)(clampf(src[i * 4 + 3], 0.0f, 1.0f) * 255.0f + 0.5f) : 255;
+        dst[i * 4 + 3] = ch == 4 ? (unsigned char)(clampf(src[i * ch + 3], 0.0f, 1.0f) * 255.0f + 0.5f) : 255;
     }
 }
 

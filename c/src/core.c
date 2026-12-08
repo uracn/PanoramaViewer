@@ -78,7 +78,7 @@ void pano_adjust_exposure(Pano *p, float factor) {
         p->rgba[i * 4 + 1] = (unsigned char)(clampf(srgb_encode(aces(g * e)), 0.0f, 1.0f) * 255.0f + 0.5f);
         p->rgba[i * 4 + 2] = (unsigned char)(clampf(srgb_encode(aces(b * e)), 0.0f, 1.0f) * 255.0f + 0.5f);
         p->rgba[i * 4 + 3] = p->hdr_channels == 4
-            ? (unsigned char)(clampf(p->hdr[i * 4 + 3], 0.0f, 1.0f) * 255.0f + 0.5f)
+            ? (unsigned char)(clampf(p->hdr[i * p->hdr_channels + 3], 0.0f, 1.0f) * 255.0f + 0.5f)
             : 255;
     }
 }
@@ -119,6 +119,7 @@ void pano_render(const Pano *p, unsigned int *out, int w, int h, const View *v) 
     float aspect = (float)w / (float)h;
     float cp = cosf(v->pitch), sp = sinf(v->pitch);
     float cy = cosf(v->yaw), sy = sinf(v->yaw);
+    unsigned char *dst = (unsigned char *)out;
     for (y = 0; y < h; ++y) {
         float ry = (1.0f - ((y + 0.5f) / (float)h) * 2.0f) * tan_half;
         float ry2 = ry * ry;
@@ -137,7 +138,11 @@ void pano_render(const Pano *p, unsigned int *out, int w, int h, const View *v) 
             unsigned char rgb[3];
             u -= floorf(u);
             sample_bilinear(p, u, clampf(vv, 0.0f, 0.999999f), rgb);
-            out[y * w + x] = ((unsigned int)rgb[0] << 16) | ((unsigned int)rgb[1] << 8) | rgb[2];
+            int di = (y * w + x) * 4;
+            dst[di + 0] = rgb[0];
+            dst[di + 1] = rgb[1];
+            dst[di + 2] = rgb[2];
+            dst[di + 3] = 255;
         }
     }
 }

@@ -75,8 +75,10 @@ cd ../assembly && make win
 | 实现 | wasm | JS 胶水/壳 | Web 合计 |
 |---|---:|---:|---:|
 | Rust | 562,145 B | 10,314 B | ~573 KB |
-| C | 146,003 B | 6,775 B | ~153 KB |
+| C | 210,975 B | 19,438 B | ~230 KB |
 | 汇编 | 586 B | ~7,000 B | ~8 KB |
+
+C 版数据为 Emscripten 3.1.56 + LTO + `wasm-opt -Oz` 实测：wasm 210,975 B、JS 胶水 15,389 B、壳 3,529 B、index 520 B，原始合计 230,413 B，gzip 合计约 99 KB。渲染帧缓冲为 RGBA byte buffer，Web 端通过 `Uint8ClampedArray` 零拷贝视图交给 `ImageData`；HDR/EXR 的 alpha 通道按实际通道数（3 或 4）取 stride。
 
 性能基准：Edge headless，同一张 4096×2048 JPEG，devicePixelRatio=1，交错运行 4 轮，取每轮 p50 的中位数。数值为每帧渲染耗时（含 `putImageData`），越小越好：
 

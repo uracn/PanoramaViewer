@@ -7,6 +7,8 @@
 - JPG / PNG / HDR / EXR
 - 双线性球面采样、自动曝光、ACES 色调映射
 - Web 端支持文件选择、拖放、URL 参数、键盘与滚轮
+- 渲染帧缓冲直接输出 RGBA byte buffer，Web 用零拷贝 `Uint8ClampedArray` 视图交给 `ImageData`，Win32 GDI 端做 RGBA→BGRA 转换
+- HDR/EXR 的 alpha 通道按实际通道数（3 或 4）取 stride，避免 3 通道数据错位
 - Win32 GDI 桌面后端；X11 / Cocoa / Android / iOS 目前为占位实现
 
 ## 构建

@@ -43,13 +43,15 @@ cd c
 make win           # MinGW 交叉编译 Windows 可执行文件
 make win-zig       # 使用 zig 编译 Windows 可执行文件
 make pack-win      # 使用 UPX 压缩
-make web           # Emscripten 构建，产物写入 c/web/
-make web-opt       # 额外执行 wasm-opt 压缩
+make web           # Emscripten + LTO 构建，产物写入 c/web/
+make web-opt       # 额外执行 wasm-opt 压缩 + esbuild 压缩 JS 胶水
 make size
 make clean
 ```
 
-可通过环境变量覆盖工具位置，例如 `make ZIG=/path/to/zig`。
+`make web` 使用 `-flto -Oz`，`make web-opt` 再叠加 `wasm-opt -Oz` 与 esbuild minify。实测 wasm 约 211 KB、JS 胶水约 15 KB、Web 合计约 230 KB（gzip 约 99 KB）。
+
+可通过环境变量覆盖工具位置，例如 `make ZIG=/path/to/zig`。在没有全局 Emscripten 的 Windows 上，可复用 .NET SDK 自带的工具链：设置 `EM_CONFIG` 指向自定义配置（`LLVM_ROOT` 指向 `tools/bin`、`BINARYEN_ROOT` 指向 `tools`、并设 `CACHE` 到可写目录），再用 `python <emscripten>/em++.py --em-config <config>` 代替 `em++`。
 
 ## 汇编
 

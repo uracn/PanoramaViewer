@@ -37,8 +37,8 @@ pack-win: win-zig
 
 web:
 	mkdir -p web
-	$(EMPP) -Os -ffunction-sections -fdata-sections $(INCLUDES) -x c++ \
-		$(CORE_SRC) $(MINIZ_SRC) $(WEB_SRC) -Oz \
+	$(EMPP) -flto -Oz -ffunction-sections -fdata-sections $(INCLUDES) -x c++ \
+		$(CORE_SRC) $(MINIZ_SRC) $(WEB_SRC) \
 		-s ALLOW_MEMORY_GROWTH=1 -s ENVIRONMENT=web \
 		-s EXPORTED_FUNCTIONS='["_malloc","_free","_pano_web_has_image","_pano_web_load","_pano_web_drag","_pano_web_zoom","_pano_web_reset","_pano_web_exposure","_pano_web_render"]' \
 		-o web/panorama.js

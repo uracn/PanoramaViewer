@@ -40,11 +40,22 @@ static void resize_dib(HWND hwnd, int w, int h) {
     g_h = h;
 }
 
+static void rgba_to_bgra(unsigned int *bits, int count) {
+    unsigned char *b = (unsigned char *)bits;
+    int i;
+    for (i = 0; i < count; ++i) {
+        unsigned char t = b[i * 4];
+        b[i * 4] = b[i * 4 + 2];
+        b[i * 4 + 2] = t;
+    }
+}
+
 static void redraw(HWND hwnd) {
     PAINTSTRUCT ps;
     HDC dc = BeginPaint(hwnd, &ps);
     if (g_pano.rgba && g_bits) {
         pano_render(&g_pano, g_bits, g_w, g_h, &g_view);
+        rgba_to_bgra(g_bits, g_w * g_h);
         BitBlt(dc, 0, 0, g_w, g_h, g_memdc, 0, 0, SRCCOPY);
     }
     EndPaint(hwnd, &ps);
