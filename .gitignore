@@ -1,0 +1,27 @@
+# Rust
+/rust/target/
+/rust/web-dist/
+/rust/release/
+/rust/*.log
+
+# C
+/c/build/
+/c/web/panorama.js
+/c/web/panorama.wasm
+/c/web/panorama.min.js
+/c/web/panorama.opt.wasm
+
+# Assembly
+/assembly/build/
+/assembly/web/pano.wasm
+/assembly/web/pano.opt.wasm
+
+# Benchmarks
+/benchmarks/results/
+/benchmarks/*.log
+
+# Editor / workspace state
+/.codebuddy/
+/.workbuddy/
+.DS_Store
+*.tmp

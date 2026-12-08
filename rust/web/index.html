@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>全景浏览器 (WASM)</title>
+    <style>
+        body { font-family: system-ui, sans-serif; margin: 20px; max-width: 1320px; }
+        canvas { max-width: 100%; }
+    </style>
+</head>
+<body>
+    <script type="module">
+        import init, { load_from_url_bytes } from './panorama_viewer.js';
+        init().catch((e) => {
+            document.body.innerHTML += `<p style="color:red">加载失败：${e}</p>`;
+            console.error(e);
+            return;
+        }).then(async () => {
+            const params = new URLSearchParams(location.search);
+            const url = params.get('pano') || params.get('url') || params.get('glb');
+            if (!url) return;
+            try {
+                const res = await fetch(url);
+                if (!res.ok) throw new Error('HTTP ' + res.status);
+                const buf = await res.arrayBuffer();
+                load_from_url_bytes(new Uint8Array(buf), url);
+            } catch (e) {
+                document.body.innerHTML += `<p style="color:red">URL 加载失败：${e}</p>`;
+                console.error(e);
+            }
+        });
+    </script>
+</body>
+</html>

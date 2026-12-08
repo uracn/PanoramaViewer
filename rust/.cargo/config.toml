@@ -1,0 +1,13 @@
+# Nightly automatically rebuilds std with opt-level="z" via build-std.
+# Stable cargo ignores the [unstable] table and still builds normally.
+[unstable]
+build-std = ["std", "panic_abort"]
+
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "link-arg=/OPT:REF", "-C", "link-arg=/OPT:ICF"]
+
+[target.x86_64-pc-windows-gnu]
+rustflags = ["-C", "link-arg=-Wl,--gc-sections"]
+
+[target.wasm32-unknown-unknown]
+rustflags = ["-C", "link-arg=--strip-all"]

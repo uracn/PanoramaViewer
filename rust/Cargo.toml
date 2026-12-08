@@ -1,0 +1,51 @@
+[package]
+name = "panorama-viewer"
+version = "0.2.0"
+edition = "2021"
+description = "Tiny cross-platform equirectangular panorama viewer for desktop and WebAssembly"
+license = "MIT"
+
+[lib]
+crate-type = ["rlib", "cdylib"]
+
+[[bin]]
+name = "panorama-viewer"
+path = "src/main.rs"
+
+[dependencies]
+# Only the decoders we actually use; default features pull in gif/webp/tiff/etc.
+image = { version = "0.24.9", default-features = false, features = ["jpeg", "png", "hdr", "openexr"] }
+
+[target.'cfg(all(not(target_arch = "wasm32"), not(target_os = "linux"), not(target_os = "android")))'.dependencies]
+# Window + pure CPU framebuffer: no wgpu/naga/GPU backend -> tiny native binaries.
+winit = { version = "0.30.13", default-features = false, features = ["rwh_06"] }
+softbuffer = { version = "0.4.8", default-features = false }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+winit = { version = "0.30.13", default-features = false, features = [
+    "rwh_06", "x11", "wayland", "wayland-dlopen", "wayland-csd-adwaita",
+] }
+softbuffer = { version = "0.4.8", default-features = false, features = [
+    "x11", "x11-dlopen", "wayland", "wayland-dlopen",
+] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+winit = { version = "0.30.13", default-features = false, features = ["rwh_06", "android-native-activity"] }
+softbuffer = { version = "0.4.8", default-features = false }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = "0.2.130"
+js-sys = "0.3"
+web-sys = { version = "0.3", features = [
+    "Window", "Document", "HtmlElement", "HtmlCanvasElement", "HtmlInputElement",
+    "FileList", "File", "Blob", "Event", "MouseEvent", "WheelEvent",
+    "KeyboardEvent", "DragEvent", "DataTransfer", "EventTarget", "FileReader",
+    "CanvasRenderingContext2d", "ImageData", "console",
+] }
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
