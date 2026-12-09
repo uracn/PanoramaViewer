@@ -6,6 +6,7 @@
 
 # C
 /c/build/
+*.obj
 /c/web/panorama.js
 /c/web/panorama.wasm
 /c/web/panorama.min.js
