@@ -5,7 +5,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use js_sys::Uint8Array;
+use js_sys::{Uint8Array, Uint8ClampedArray};
 use wasm_bindgen::prelude::*;
 use wasm_bindgen::JsCast;
 use web_sys::{
@@ -18,8 +18,11 @@ use crate::core::{self, Panorama, Viewer};
 struct State {
     panorama: Option<Panorama>,
     viewer: Viewer,
-    buffer: Vec<u32>,
     rgba: Vec<u8>,
+    /// JS typed array shared with `image`; refilled in place each frame so
+    /// no ImageData object is allocated during interaction.
+    pixels: Uint8ClampedArray,
+    image: ImageData,
     /// Offscreen canvas: render completes here, then a single atomic
     /// drawImage blits to the visible canvas. Prevents tearing when a
     /// full-frame CPU raytrace takes longer than one display frame.
@@ -59,11 +62,14 @@ pub fn start() {
         .unwrap()
         .dyn_into()
         .unwrap();
+    let pixels = Uint8ClampedArray::new_with_length(2 * 2 * 4);
+    let image = ImageData::new_with_js_u8_clamped_array_and_sh(&pixels, 2, 2).unwrap();
     let state = Rc::new(RefCell::new(State {
         panorama: None,
         viewer: Viewer::new(),
-        buffer: Vec::new(),
-        rgba: Vec::new(),
+        rgba: vec![0; 2 * 2 * 4],
+        pixels,
+        image,
         back,
         back_ctx,
         dirty: true,
@@ -215,6 +221,7 @@ fn build_ui(document: &Document, state: &Rc<RefCell<State>>) {
         let mut s = state_up.borrow_mut();
         s.viewer.dragging = false;
         s.viewer.last_mouse = None;
+        s.dirty = true;
     }) as Box<dyn FnMut(MouseEvent)>);
     web_sys::window()
         .unwrap()
@@ -346,12 +353,17 @@ fn load_file(file: File, state: Rc<RefCell<State>>) {
 }
 
 fn render_frame(canvas: &HtmlCanvasElement, ctx: &CanvasRenderingContext2d, state: &mut State) {
-    let css_w = canvas.client_width().max(1) as u32;
-    let css_h = canvas.client_height().max(1) as u32;
-    let (bw, bh) = core::buffer_size_exact(css_w.clamp(2, 2560), css_h.clamp(2, 1600));
-    let resized = canvas.width() != bw || canvas.height() != bh;
+    let css_w = (canvas.client_width().max(1) as u32).clamp(2, 2560);
+    let css_h = (canvas.client_height().max(1) as u32).clamp(2, 1600);
+    let interactive = state.viewer.dragging || state.viewer.auto_rotate;
+    let (bw, bh) = if interactive {
+        core::buffer_size_interactive(css_w, css_h)
+    } else {
+        core::buffer_size_exact(css_w, css_h)
+    };
 
-    if !state.dirty && !resized && !state.viewer.auto_rotate {
+    let size_changed = state.image.width() != bw || state.image.height() != bh;
+    if !state.dirty && !size_changed && !interactive {
         return;
     }
 
@@ -360,45 +372,39 @@ fn render_frame(canvas: &HtmlCanvasElement, ctx: &CanvasRenderingContext2d, stat
         return;
     };
 
-    // Keep the back buffer and the visible canvas at the exact same size.
-    // Both are resized together so drawImage is a 1:1 blit with no resampling.
-    if state.back.width() != bw || state.back.height() != bh {
+    if size_changed {
+        let len = (bw as usize) * (bh as usize) * 4;
+        state.rgba.resize(len, 0);
+        state.pixels = Uint8ClampedArray::new_with_length(len as u32);
+        state.image =
+            ImageData::new_with_js_u8_clamped_array_and_sh(&state.pixels, bw, bh).unwrap();
         state.back.set_width(bw);
         state.back.set_height(bh);
-    }
-    if resized {
         canvas.set_width(bw);
         canvas.set_height(bh);
+        state.back_ctx.set_image_smoothing_enabled(false);
+        ctx.set_image_smoothing_enabled(false);
     }
+
     let viewer = &mut state.viewer;
     viewer.set_buffer_size(bw, bh);
     if viewer.auto_rotate {
         viewer.yaw -= 0.0025;
     }
 
-    let buffer = &mut state.buffer;
-    buffer.resize((bw as usize) * (bh as usize), 0);
-    core::render_panorama(&pano.display, buffer, bw, bh, viewer.yaw, viewer.pitch, viewer.fov);
-
-    // softbuffer layout is 0x00RRGGBB -> convert to RGBA bytes for ImageData.
-    // Reuse the allocation across frames; only first render / resize allocates.
-    let rgba = &mut state.rgba;
-    rgba.resize(buffer.len() * 4, 0);
-    for (dst, src) in rgba.chunks_exact_mut(4).zip(buffer.iter()) {
-        dst[0] = (src >> 16) as u8;
-        dst[1] = (src >> 8) as u8;
-        dst[2] = *src as u8;
-        dst[3] = 255;
-    }
-    let image = ImageData::new_with_u8_clamped_array_and_sh(
-        wasm_bindgen::Clamped(&rgba[..]),
+    core::render_panorama_rgba(
+        &pano.display,
+        &mut state.rgba,
         bw,
         bh,
-    )
-    .unwrap();
-    // Draw into the offscreen canvas first, then blit once. The visible
-    // canvas is never observed half-written by the compositor.
-    state.back_ctx.put_image_data(&image, 0.0, 0.0).unwrap();
+        viewer.yaw,
+        viewer.pitch,
+        viewer.fov,
+    );
+
+    // ImageData shares this typed array, so one copy fills the offscreen canvas.
+    state.pixels.copy_from(&state.rgba);
+    state.back_ctx.put_image_data(&state.image, 0.0, 0.0).unwrap();
     ctx.draw_image_with_html_canvas_element(&state.back, 0.0, 0.0)
         .unwrap();
     state.dirty = false;

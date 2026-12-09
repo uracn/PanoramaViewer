@@ -7,14 +7,17 @@ NO_UPX=0
 [ "${1:-}" = "--no-upx" ] && NO_UPX=1
 
 CARGO=(cargo)
-if rustup toolchain list 2>/dev/null | grep -q '^nightly'; then
+if rustup toolchain list 2>/dev/null | grep -q '^nightly-x86_64-pc-windows-msvc'; then
+  CARGO=(cargo +nightly-x86_64-pc-windows-msvc)
+elif rustup toolchain list 2>/dev/null | grep -q '^nightly'; then
   CARGO=(cargo +nightly)
 fi
 
 echo "==> [1/3] cargo build --release (${CARGO[*]})"
 "${CARGO[@]}" build --release --color never
 
-RAW="target/release/panorama-viewer.exe"
+TARGET_DIR="${CARGO_TARGET_DIR:-target}"
+RAW="$TARGET_DIR/release/panorama-viewer.exe"
 OUT="release/panorama-viewer-win64.exe"
 mkdir -p release
 cp -f "$RAW" "$OUT"

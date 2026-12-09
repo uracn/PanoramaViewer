@@ -4,7 +4,9 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 CARGO=(cargo)
-if rustup toolchain list 2>/dev/null | grep -q '^nightly'; then
+if rustup toolchain list 2>/dev/null | grep -q '^nightly-x86_64-pc-windows-msvc'; then
+  CARGO=(cargo +nightly-x86_64-pc-windows-msvc)
+elif rustup toolchain list 2>/dev/null | grep -q '^nightly'; then
   CARGO=(cargo +nightly)
 fi
 
@@ -14,7 +16,8 @@ echo "==> [1/4] cargo build --release --target wasm32-unknown-unknown (${CARGO[*
 export RUSTFLAGS="${RUSTFLAGS:-} -Zunstable-options -Cpanic=immediate-abort"
 "${CARGO[@]}" build --release --target wasm32-unknown-unknown --color never
 
-WASM_RAW="target/wasm32-unknown-unknown/release/panorama_viewer.wasm"
+TARGET_DIR="${CARGO_TARGET_DIR:-target}"
+WASM_RAW="$TARGET_DIR/wasm32-unknown-unknown/release/panorama_viewer.wasm"
 echo "==> raw wasm: $(wc -c < "$WASM_RAW") bytes"
 
 echo "==> [2/4] wasm-bindgen --target web"

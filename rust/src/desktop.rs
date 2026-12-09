@@ -50,6 +50,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         viewer: Viewer::new(),
         window: None,
         surface: None,
+        scratch: Vec::new(),
     };
     event_loop.run_app(&mut app)?;
     Ok(())
@@ -60,6 +61,8 @@ struct App {
     viewer: Viewer,
     window: Option<std::rc::Rc<Window>>,
     surface: Option<SbSurface>,
+    /// Lower-resolution raytrace target used while dragging / auto-rotating.
+    scratch: Vec<u32>,
 }
 
 impl App {
@@ -153,6 +156,7 @@ impl ApplicationHandler for App {
                     if !self.viewer.dragging {
                         self.viewer.last_mouse = None;
                     }
+                    window.request_redraw();
                 }
             }
 
@@ -284,15 +288,31 @@ impl ApplicationHandler for App {
                         Ok(mut buffer) => {
                             let w = buffer.width().get();
                             let h = buffer.height().get();
-                            core::render_panorama(
-                                &self.panorama.display,
-                                &mut buffer,
-                                w,
-                                h,
-                                self.viewer.yaw,
-                                self.viewer.pitch,
-                                self.viewer.fov,
-                            );
+                            let interactive = self.viewer.dragging || self.viewer.auto_rotate;
+                            if interactive {
+                                let (rw, rh) = core::buffer_size_interactive(w, h);
+                                self.scratch.resize((rw as usize) * (rh as usize), 0);
+                                core::render_panorama(
+                                    &self.panorama.display,
+                                    &mut self.scratch,
+                                    rw,
+                                    rh,
+                                    self.viewer.yaw,
+                                    self.viewer.pitch,
+                                    self.viewer.fov,
+                                );
+                                upscale_nearest(&self.scratch, rw, rh, &mut buffer, w, h);
+                            } else {
+                                core::render_panorama(
+                                    &self.panorama.display,
+                                    &mut buffer,
+                                    w,
+                                    h,
+                                    self.viewer.yaw,
+                                    self.viewer.pitch,
+                                    self.viewer.fov,
+                                );
+                            }
                             if let Err(err) = buffer.present() {
                                 eprintln!("[panorama-viewer] present error: {err}");
                                 elwt.exit();
@@ -317,6 +337,18 @@ impl ApplicationHandler for App {
             if let Some(window) = self.window.as_ref() {
                 window.request_redraw();
             }
+        }
+    }
+}
+
+fn upscale_nearest(src: &[u32], sw: u32, sh: u32, dst: &mut [u32], dw: u32, dh: u32) {
+    for y in 0..dh {
+        let sy = ((y * sh) / dh).min(sh - 1) as usize;
+        let src_row = &src[sy * sw as usize..(sy + 1) * sw as usize];
+        let dst_row = &mut dst[y as usize * dw as usize..(y as usize + 1) * dw as usize];
+        for x in 0..dw {
+            let sx = ((x * sw) / dw).min(sw - 1) as usize;
+            dst_row[x as usize] = src_row[sx];
         }
     }
 }

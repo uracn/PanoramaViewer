@@ -13,7 +13,9 @@ use image::{DynamicImage, Rgba, RgbaImage};
 
 pub const DEFAULT_FOV: f32 = 70.0_f32 * std::f32::consts::PI / 180.0;
 pub const MIN_FOV: f32 = 12.0_f32 * std::f32::consts::PI / 180.0;
-pub const MAX_FOV: f32 = 110.0_f32 * std::f32::consts::PI / 180.0;
+/// Maximum "backward" pull-back. 170deg approaches a hemisphere and distorts
+/// the edges badly; 140deg is wide enough to feel backed off while staying usable.
+pub const MAX_FOV: f32 = 140.0_f32 * std::f32::consts::PI / 180.0;
 pub const DRAG_SENSITIVITY: f32 = 0.0045;
 
 /// Upper bound for the internal render buffer width. Kept lower on wasm so a
@@ -22,6 +24,11 @@ pub const DRAG_SENSITIVITY: f32 = 0.0045;
 pub const MAX_BUFFER_WIDTH: u32 = 2560;
 #[cfg(target_arch = "wasm32")]
 pub const MAX_BUFFER_WIDTH: u32 = 1600;
+
+/// Render scale used while the user is dragging or auto-rotating.
+/// The raytrace cost drops quadratically; the browser / desktop compositor
+/// scales the smaller buffer back up for display.
+pub const INTERACTIVE_SCALE: f32 = 0.7;
 
 /// A decoded panorama. `display` is the ready-to-sample 8-bit sRGB image;
 /// `hdr` keeps the linear float data so exposure can be re-tonemapped live.
@@ -336,6 +343,25 @@ pub fn buffer_size_exact(width: u32, height: u32) -> (u32, u32) {
     (width.max(1), height.max(1))
 }
 
+/// Reduced framebuffer used only while the view is changing. The front end
+/// scales this buffer up for display; static frames still use the exact size.
+pub fn buffer_size_interactive(width: u32, height: u32) -> (u32, u32) {
+    let w = width.max(2) as f32;
+    let h = height.max(2) as f32;
+    (
+        (w * INTERACTIVE_SCALE).round().max(2.0) as u32,
+        (h * INTERACTIVE_SCALE).round().max(2.0) as u32,
+    )
+}
+
+fn column_offsets(w: u32, h: u32, fov: f32) -> Vec<f32> {
+    let aspect = w as f32 / h as f32;
+    let tan_half = (fov * 0.5).tan();
+    (0..w)
+        .map(|x| (((x as f32 + 0.5) / w as f32) * 2.0 - 1.0) * aspect * tan_half)
+        .collect()
+}
+
 /// One ray per output pixel -> sphere direction -> equirectangular UV.
 /// `out` is a 0x00RRGGBB u32 buffer (softbuffer / canvas layout).
 #[cfg(not(target_arch = "wasm32"))]
@@ -348,9 +374,7 @@ pub fn render_panorama(
     pitch: f32,
     fov: f32,
 ) {
-    let cols: Vec<f32> = (0..w)
-        .map(|x| (((x as f32 + 0.5) / w as f32) * 2.0 - 1.0) * (w as f32 / h as f32) * (fov * 0.5).tan())
-        .collect();
+    let cols = column_offsets(w, h, fov);
     let threads = std::thread::available_parallelism()
         .map(|n| n.get())
         .unwrap_or(1)
@@ -390,11 +414,75 @@ pub fn render_panorama(
     pitch: f32,
     fov: f32,
 ) {
-    let cols: Vec<f32> = (0..w)
-        .map(|x| (((x as f32 + 0.5) / w as f32) * 2.0 - 1.0) * (w as f32 / h as f32) * (fov * 0.5).tan())
-        .collect();
+    let cols = column_offsets(w, h, fov);
     for (y, row) in out.chunks_mut(w as usize).enumerate() {
         render_row(img, row, &cols, y as u32, w, h, yaw, pitch, fov);
+    }
+}
+
+/// Web-only path: render straight into RGBA bytes, skipping the u32
+/// framebuffer and the per-frame conversion loop entirely.
+#[cfg(target_arch = "wasm32")]
+pub fn render_panorama_rgba(
+    img: &RgbaImage,
+    out: &mut [u8],
+    w: u32,
+    h: u32,
+    yaw: f32,
+    pitch: f32,
+    fov: f32,
+) {
+    let cols = column_offsets(w, h, fov);
+    for (y, row) in out.chunks_mut(w as usize * 4).enumerate() {
+        render_row_rgba(img, row, &cols, y as u32, h, yaw, pitch, fov);
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+fn render_row_rgba(
+    img: &RgbaImage,
+    row: &mut [u8],
+    cols: &[f32],
+    y: u32,
+    h: u32,
+    yaw: f32,
+    pitch: f32,
+    fov: f32,
+) {
+    let tex = img.as_raw();
+    let (iw, ih) = img.dimensions();
+    let tan_half = (fov * 0.5).tan();
+    let cp = pitch.cos();
+    let sp = pitch.sin();
+    let cy = yaw.cos();
+    let sy = yaw.sin();
+    let ndc_y = 1.0 - ((y as f32 + 0.5) / h as f32) * 2.0;
+    let ry = ndc_y * tan_half;
+    let ry2 = ry * ry;
+
+    for (x, rx) in cols.iter().enumerate() {
+        let inv_len = 1.0 / (1.0 + rx * rx + ry2).sqrt();
+        let nx = rx * inv_len;
+        let ny = ry * inv_len;
+        let nz = -inv_len;
+
+        let y1 = ny * cp - nz * sp;
+        let z1 = ny * sp + nz * cp;
+        let x2 = nx * cy + z1 * sy;
+        let z2 = -nx * sy + z1 * cy;
+
+        let lon = fast_atan2(x2, -z2);
+        let lat = y1.clamp(-1.0, 1.0).asin();
+        let mut u = lon / std::f32::consts::TAU + 0.5;
+        u -= u.floor();
+        let v = (0.5 - lat * std::f32::consts::FRAC_1_PI).clamp(0.0, 0.999_999);
+
+        let c = sample_bilinear(tex, iw, ih, u, v);
+        let di = x * 4;
+        row[di] = c[0];
+        row[di + 1] = c[1];
+        row[di + 2] = c[2];
+        row[di + 3] = 255;
     }
 }
 
