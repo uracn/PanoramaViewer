@@ -1,0 +1,16 @@
+{
+  "name": "全景浏览器 · Rust",
+  "short_name": "全景",
+  "description": "纯 CPU 渲染的等距柱状全景浏览器（Rust / WebAssembly）",
+  "lang": "zh-CN",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#080d1a",
+  "theme_color": "#12192d",
+  "icons": [
+    { "src": "./icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "./icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}

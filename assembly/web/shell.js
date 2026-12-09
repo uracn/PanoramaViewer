@@ -9,6 +9,16 @@ let srcImg = null;
 let srcW = 0, srcH = 0, srcPtr = 0, dstPtr = 0;
 let yaw = 0, pitch = 0, fov = 70 * Math.PI / 180;
 let dragging = false, lastX = 0, lastY = 0;
+let dirty = false;
+let interacting = false;
+let idleTimer = 0;
+
+function markInteract() {
+  dirty = true;
+  interacting = true;
+  clearTimeout(idleTimer);
+  idleTimer = setTimeout(() => { interacting = false; dirty = true; }, 180);
+}
 
 const env = {
   sin: Math.sin,
@@ -107,6 +117,9 @@ async function decodeBlob(blob, name) {
 
 const MAX_OUTPUT_W = 4096;
 const MAX_OUTPUT_H = 2560;
+const AA = 2;
+const LIVE_SCALE = 0.5;
+const LIVE_PIXELS = 300000;
 
 function ensureMemory(srcLen) {
   srcPtr = 8;
@@ -125,17 +138,25 @@ function loadImage(img, name) {
   srcImg = img;
   srcW = img.width;
   srcH = img.height;
+  dirty = true;
   status.textContent = `${name}  ${srcW}x${srcH}`;
 }
 
 function frame() {
   if (renderFn && srcImg && memory) {
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const w = clamp(Math.round((canvas.clientWidth || 800) * dpr), 2, MAX_OUTPUT_W);
-    const h = clamp(Math.round(w / 1.6), 2, MAX_OUTPUT_H);
-    if (canvas.width !== w) canvas.width = w;
-    if (canvas.height !== h) canvas.height = h;
-    renderFn(srcPtr, dstPtr, srcW, srcH, w, h, yaw, pitch, fov);
+    const cw = canvas.clientWidth || 800;
+    const ch = canvas.clientHeight || 500;
+    const scale = interacting
+      ? Math.min(LIVE_SCALE, Math.sqrt(LIVE_PIXELS / (cw * ch)))
+      : Math.min(AA, MAX_OUTPUT_W / cw, MAX_OUTPUT_H / ch);
+    const w = clamp(Math.round(cw * scale), 2, MAX_OUTPUT_W);
+    const h = clamp(Math.round(ch * scale), 2, MAX_OUTPUT_H);
+    const resized = canvas.width !== w || canvas.height !== h;
+    if (resized) { canvas.width = w; canvas.height = h; }
+    if (resized || dirty) {
+      renderFn(srcPtr, dstPtr, srcW, srcH, w, h, yaw, pitch, fov);
+      dirty = false;
+    }
   }
   requestAnimationFrame(frame);
 }
@@ -160,19 +181,23 @@ canvas.addEventListener('mousemove', e => {
   yaw += (e.clientX - lastX) * 0.0045;
   pitch = clamp(pitch + (e.clientY - lastY) * 0.0045, -Math.PI / 2, Math.PI / 2);
   lastX = e.clientX; lastY = e.clientY;
+  markInteract();
 });
-canvas.addEventListener('wheel', e => { e.preventDefault(); fov = clamp(fov * Math.pow(0.9, -e.deltaY / 100), 12 * Math.PI / 180, 110 * Math.PI / 180); }, { passive: false });
+canvas.addEventListener('wheel', e => { e.preventDefault(); fov = clamp(fov * Math.pow(0.9, -e.deltaY / 100), 12 * Math.PI / 180, 110 * Math.PI / 180); markInteract(); }, { passive: false });
 window.addEventListener('keydown', e => {
   if (e.key === 'ArrowLeft') yaw -= 0.08;
   else if (e.key === 'ArrowRight') yaw += 0.08;
   else if (e.key === '+' || e.key === '=') fov = clamp(fov * 0.9, 12 * Math.PI / 180, 110 * Math.PI / 180);
   else if (e.key === '-') fov = clamp(fov / 0.9, 12 * Math.PI / 180, 110 * Math.PI / 180);
   else if (e.key === 'r' || e.key === 'R') { yaw = 0; pitch = 0; fov = 70 * Math.PI / 180; }
+  else return;
+  markInteract();
 });
 
 WebAssembly.instantiateStreaming(fetch('pano.wasm'), { env }).then(({ instance }) => {
   memory = instance.exports.memory;
   renderFn = instance.exports.render;
+  status.textContent = '就绪 · 选择或拖入全景图';
   requestAnimationFrame(frame);
   const params = new URLSearchParams(location.search);
   const url = params.get('pano') || params.get('url') || params.get('glb');

@@ -42,7 +42,9 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     );
 
     let event_loop = EventLoop::new()?;
-    event_loop.set_control_flow(ControlFlow::Poll);
+    // Event-driven: only redraw when the view actually changes. Poll +
+    // unconditional request_redraw() kept every core raytracing at 100%.
+    event_loop.set_control_flow(ControlFlow::Wait);
     let mut app = App {
         panorama,
         viewer: Viewer::new(),
@@ -127,7 +129,7 @@ impl ApplicationHandler for App {
     }
 
     fn window_event(&mut self, elwt: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
-        let Some(window) = self.window.as_ref() else {
+        let Some(window) = self.window.clone() else {
             return;
         };
         if id != window.id() {
@@ -142,6 +144,7 @@ impl ApplicationHandler for App {
                     return;
                 }
                 self.sync_size();
+                window.request_redraw();
             }
 
             WindowEvent::MouseInput { button, state, .. } => {
@@ -158,6 +161,7 @@ impl ApplicationHandler for App {
                 if self.viewer.dragging {
                     if let Some((lx, ly)) = self.viewer.last_mouse {
                         self.viewer.drag_by(pos.0 - lx, pos.1 - ly);
+                        window.request_redraw();
                     }
                     self.viewer.last_mouse = Some(pos);
                 }
@@ -169,6 +173,7 @@ impl ApplicationHandler for App {
                     MouseScrollDelta::PixelDelta(p) => p.y as f32 / 24.0,
                 };
                 self.viewer.zoom(amount);
+                window.request_redraw();
             }
 
             WindowEvent::Touch(touch) => match touch.phase {
@@ -197,6 +202,7 @@ impl ApplicationHandler for App {
                                 (self.viewer.fov * prev / now).clamp(core::MIN_FOV, core::MAX_FOV);
                         }
                     }
+                    window.request_redraw();
                 }
                 TouchPhase::Ended | TouchPhase::Cancelled => {
                     self.viewer.remove_touch(touch.id);
@@ -229,6 +235,8 @@ impl ApplicationHandler for App {
                                     "[panorama-viewer] exposure: {:.2}",
                                     self.panorama.exposure()
                                 );
+                            } else {
+                                return;
                             }
                         }
                         KeyCode::BracketRight => {
@@ -237,9 +245,16 @@ impl ApplicationHandler for App {
                                     "[panorama-viewer] exposure: {:.2}",
                                     self.panorama.exposure()
                                 );
+                            } else {
+                                return;
                             }
                         }
-                        KeyCode::Space => self.viewer.auto_rotate = !self.viewer.auto_rotate,
+                        KeyCode::Space => {
+                            self.viewer.auto_rotate = !self.viewer.auto_rotate;
+                            // Start the rotation loop immediately when enabling.
+                            window.request_redraw();
+                            return;
+                        }
                         KeyCode::KeyR => self.viewer.reset(),
                         KeyCode::KeyF => {
                             if window.fullscreen().is_some() {
@@ -251,8 +266,9 @@ impl ApplicationHandler for App {
                             // correct (1:1 in fullscreen) framebuffer size.
                             self.sync_size();
                         }
-                        _ => {}
+                        _ => return,
                     }
+                    window.request_redraw();
                 }
             }
 
@@ -295,8 +311,12 @@ impl ApplicationHandler for App {
     }
 
     fn about_to_wait(&mut self, _elwt: &ActiveEventLoop) {
-        if let Some(window) = self.window.as_ref() {
-            window.request_redraw();
+        // Only auto-rotate keeps the loop alive. With ControlFlow::Wait an
+        // idle viewer now blocks in the OS event loop at ~0% CPU.
+        if self.viewer.auto_rotate {
+            if let Some(window) = self.window.as_ref() {
+                window.request_redraw();
+            }
         }
     }
 }

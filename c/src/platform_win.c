@@ -100,7 +100,8 @@ static void choose_file(HWND hwnd) {
     memset(&ofn, 0, sizeof(ofn));
     ofn.lStructSize = sizeof(ofn);
     ofn.hwndOwner = hwnd;
-    ofn.lpstrFilter = L"Panorama\0*.jpg;*.jpeg;*.png;*.hdr;*.exr\0All\0*.*\0\0";
+    ofn.lpstrFilter = L"All\0*.*\0Panorama\0*.jpg;*.jpeg;*.png;*.hdr;*.exr\0\0";
+    ofn.nFilterIndex = 1;
     ofn.lpstrFile = file;
     ofn.nMaxFile = MAX_PATH;
     ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_EXPLORER;

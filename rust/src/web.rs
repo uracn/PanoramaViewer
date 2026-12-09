@@ -19,6 +19,15 @@ struct State {
     panorama: Option<Panorama>,
     viewer: Viewer,
     buffer: Vec<u32>,
+    rgba: Vec<u8>,
+    /// Offscreen canvas: render completes here, then a single atomic
+    /// drawImage blits to the visible canvas. Prevents tearing when a
+    /// full-frame CPU raytrace takes longer than one display frame.
+    back: HtmlCanvasElement,
+    back_ctx: CanvasRenderingContext2d,
+    /// Only re-render when something visible changed. Idle frames must not
+    /// burn CPU on a full-screen CPU raytrace.
+    dirty: bool,
 }
 
 thread_local! {
@@ -39,10 +48,25 @@ pub fn start() {
     web_sys::console::log_1(&"[panorama-viewer] wasm front end starting".into());
 
     let document = web_sys::window().unwrap().document().unwrap();
+    let back: HtmlCanvasElement = document
+        .create_element("canvas")
+        .unwrap()
+        .dyn_into()
+        .unwrap();
+    let back_ctx: CanvasRenderingContext2d = back
+        .get_context("2d")
+        .unwrap()
+        .unwrap()
+        .dyn_into()
+        .unwrap();
     let state = Rc::new(RefCell::new(State {
         panorama: None,
         viewer: Viewer::new(),
         buffer: Vec::new(),
+        rgba: Vec::new(),
+        back,
+        back_ctx,
+        dirty: true,
     }));
     STATE.with(|s| *s.borrow_mut() = Some(state.clone()));
 
@@ -52,14 +76,13 @@ pub fn start() {
 fn build_ui(document: &Document, state: &Rc<RefCell<State>>) {
     let body = document.body().unwrap();
 
-    let info = document.create_element("div").unwrap();
-    info.set_inner_html(
-        "<b style=\"font:14px system-ui\">全景浏览器 (WASM)</b><br>\
-         <span style=\"font:12px system-ui;color:#555\">\
-         选择/拖入/URL 参数加载 2:1 等距柱状 JPG/PNG/HDR/EXR · 拖拽旋转 · 滚轮缩放 · 方向键旋转 · [ ] 曝光 · 空格自动旋转 · R 重置\
-         </span>",
-    );
-    body.append_child(&info).unwrap();
+    let toolbar = document.create_element("header").unwrap();
+    toolbar.set_attribute("class", "toolbar").unwrap();
+
+    let brand = document.create_element("div").unwrap();
+    brand.set_attribute("class", "brand").unwrap();
+    brand.set_inner_html("全景浏览器 <span class=\"tag\">Rust / WASM</span>");
+    toolbar.append_child(&brand).unwrap();
 
     let input: HtmlInputElement = document
         .create_element("input")
@@ -67,8 +90,26 @@ fn build_ui(document: &Document, state: &Rc<RefCell<State>>) {
         .dyn_into()
         .unwrap();
     input.set_type("file");
-    input.set_accept(".jpg,.jpeg,.png,.hdr,.exr");
-    body.append_child(&input).unwrap();
+    input.set_attribute("accept", ".jpg,.jpeg,.png,.hdr,.exr").unwrap();
+    toolbar.append_child(&input).unwrap();
+
+    let hint = document.create_element("span").unwrap();
+    hint.set_attribute("class", "hint").unwrap();
+    hint.set_text_content(Some(
+        "拖拽旋转 · 滚轮缩放 · 方向键旋转 · [ ] 曝光 · 空格自动旋转 · R 重置",
+    ));
+    toolbar.append_child(&hint).unwrap();
+
+    let status = document.create_element("span").unwrap();
+    status.set_attribute("id", "status").unwrap();
+    status.set_attribute("class", "status").unwrap();
+    status.set_text_content(Some("加载中…"));
+    toolbar.append_child(&status).unwrap();
+
+    body.append_child(&toolbar).unwrap();
+
+    let stage = document.create_element("main").unwrap();
+    stage.set_attribute("class", "stage").unwrap();
 
     let canvas: HtmlCanvasElement = document
         .create_element("canvas")
@@ -78,10 +119,28 @@ fn build_ui(document: &Document, state: &Rc<RefCell<State>>) {
     canvas
         .set_attribute(
             "style",
-            "width:100%;max-width:1280px;display:block;cursor:grab;",
+            "display:block;width:100%;height:100%;cursor:grab;touch-action:none;",
         )
         .unwrap();
-    body.append_child(&canvas).unwrap();
+    stage.append_child(&canvas).unwrap();
+
+    let empty = document.create_element("div").unwrap();
+    empty.set_attribute("id", "empty-state").unwrap();
+    empty.set_attribute("class", "empty-state").unwrap();
+    empty.set_inner_html(
+        "<div class=\"empty-icon\">◉</div>\
+         <div class=\"empty-title\">尚未加载全景图</div>\
+         <div class=\"empty-sub\">点击“选择文件”，或将 2:1 等距柱状图片拖到这里<br>\
+         也可在网址后添加 <code>?pano=图片地址</code></div>",
+    );
+    stage.append_child(&empty).unwrap();
+
+    let badge = document.create_element("div").unwrap();
+    badge.set_attribute("class", "badge").unwrap();
+    badge.set_text_content(Some("等距柱状全景 · 纯 CPU 渲染"));
+    stage.append_child(&badge).unwrap();
+
+    body.append_child(&stage).unwrap();
 
     let ctx: CanvasRenderingContext2d = canvas
         .get_context("2d")
@@ -126,6 +185,7 @@ fn build_ui(document: &Document, state: &Rc<RefCell<State>>) {
         let mut s = state_drag.borrow_mut();
         s.viewer.dragging = true;
         s.viewer.last_mouse = Some((e.client_x() as f32, e.client_y() as f32));
+        s.dirty = true;
     }) as Box<dyn FnMut(MouseEvent)>);
     canvas
         .add_event_listener_with_callback("mousedown", on_down.as_ref().unchecked_ref())
@@ -141,6 +201,7 @@ fn build_ui(document: &Document, state: &Rc<RefCell<State>>) {
         let pos = (e.client_x() as f32, e.client_y() as f32);
         if let Some((lx, ly)) = s.viewer.last_mouse {
             s.viewer.drag_by(pos.0 - lx, pos.1 - ly);
+            s.dirty = true;
         }
         s.viewer.last_mouse = Some(pos);
     }) as Box<dyn FnMut(MouseEvent)>);
@@ -164,7 +225,9 @@ fn build_ui(document: &Document, state: &Rc<RefCell<State>>) {
     let state_wheel = state.clone();
     let on_wheel = Closure::wrap(Box::new(move |e: WheelEvent| {
         e.prevent_default();
-        state_wheel.borrow_mut().viewer.zoom((-e.delta_y() / 100.0) as f32);
+        let mut s = state_wheel.borrow_mut();
+        s.viewer.zoom((-e.delta_y() / 100.0) as f32);
+        s.dirty = true;
     }) as Box<dyn FnMut(WheelEvent)>);
     canvas
         .add_event_listener_with_callback("wheel", on_wheel.as_ref().unchecked_ref())
@@ -188,17 +251,21 @@ fn build_ui(document: &Document, state: &Rc<RefCell<State>>) {
             "+" | "=" => s.viewer.zoom(1.0),
             "-" | "_" => s.viewer.zoom(-1.0),
             "[" => {
-                if let Some(p) = s.panorama.as_mut() {
-                    p.adjust_exposure(1.0 / 1.25);
-                }
+                let changed = s.panorama.as_mut().map_or(false, |p| p.adjust_exposure(1.0 / 1.25));
+                s.dirty |= changed;
             }
             "]" => {
-                if let Some(p) = s.panorama.as_mut() {
-                    p.adjust_exposure(1.25);
-                }
+                let changed = s.panorama.as_mut().map_or(false, |p| p.adjust_exposure(1.25));
+                s.dirty |= changed;
             }
-            " " => s.viewer.auto_rotate = !s.viewer.auto_rotate,
-            "r" | "R" => s.viewer.reset(),
+            " " => {
+                s.viewer.auto_rotate = !s.viewer.auto_rotate;
+                s.dirty = true;
+            }
+            "r" | "R" => {
+                s.viewer.reset();
+                s.dirty = true;
+            }
             _ => return,
         }
         e.prevent_default();
@@ -223,16 +290,39 @@ fn build_ui(document: &Document, state: &Rc<RefCell<State>>) {
     request_animation_frame(g.borrow().as_ref().unwrap());
 }
 
+fn set_status(text: &str) {
+    if let Some(document) = web_sys::window().and_then(|w| w.document()) {
+        if let Some(el) = document.get_element_by_id("status") {
+            el.set_text_content(Some(text));
+        }
+    }
+}
+
+fn hide_empty_state() {
+    if let Some(document) = web_sys::window().and_then(|w| w.document()) {
+        if let Some(el) = document.get_element_by_id("empty-state") {
+            let _ = el.set_attribute("style", "display:none");
+        }
+    }
+}
+
 fn load_bytes(bytes: &[u8], name: &str, state: Rc<RefCell<State>>) {
     match core::load_from_bytes(bytes, name) {
         Ok(pano) => {
             let (w, h) = pano.dimensions();
+            hide_empty_state();
+            set_status(&format!("{}  {}×{}", name, w, h));
             web_sys::console::log_1(
                 &format!("[panorama-viewer] {}x{}, exposure {:.2}", w, h, pano.exposure()).into(),
             );
-            state.borrow_mut().panorama = Some(pano);
+            {
+                let mut s = state.borrow_mut();
+                s.panorama = Some(pano);
+                s.dirty = true;
+            }
         }
         Err(err) => {
+            set_status(&format!("解码失败：{}", err));
             web_sys::console::error_1(&format!("decode failed: {err}").into());
         }
     }
@@ -256,30 +346,44 @@ fn load_file(file: File, state: Rc<RefCell<State>>) {
 }
 
 fn render_frame(canvas: &HtmlCanvasElement, ctx: &CanvasRenderingContext2d, state: &mut State) {
+    let css_w = canvas.client_width().max(1) as u32;
+    let css_h = canvas.client_height().max(1) as u32;
+    let (bw, bh) = core::buffer_size_exact(css_w.clamp(2, 2560), css_h.clamp(2, 1600));
+    let resized = canvas.width() != bw || canvas.height() != bh;
+
+    if !state.dirty && !resized && !state.viewer.auto_rotate {
+        return;
+    }
+
     let Some(pano) = state.panorama.as_ref() else {
+        state.dirty = false;
         return;
     };
-    let viewer = &mut state.viewer;
-    let buffer = &mut state.buffer;
-    let css_w = canvas.client_width().max(1) as u32;
-    let css_h = ((css_w as f32) / 1.6).round().max(1.0) as u32;
-    let (bw, bh) = core::buffer_size(css_w, css_h);
-    if canvas.width() != bw {
-        canvas.set_width(bw);
+
+    // Keep the back buffer and the visible canvas at the exact same size.
+    // Both are resized together so drawImage is a 1:1 blit with no resampling.
+    if state.back.width() != bw || state.back.height() != bh {
+        state.back.set_width(bw);
+        state.back.set_height(bh);
     }
-    if canvas.height() != bh {
+    if resized {
+        canvas.set_width(bw);
         canvas.set_height(bh);
     }
+    let viewer = &mut state.viewer;
     viewer.set_buffer_size(bw, bh);
     if viewer.auto_rotate {
         viewer.yaw -= 0.0025;
     }
 
+    let buffer = &mut state.buffer;
     buffer.resize((bw as usize) * (bh as usize), 0);
     core::render_panorama(&pano.display, buffer, bw, bh, viewer.yaw, viewer.pitch, viewer.fov);
 
     // softbuffer layout is 0x00RRGGBB -> convert to RGBA bytes for ImageData.
-    let mut rgba = vec![0u8; buffer.len() * 4];
+    // Reuse the allocation across frames; only first render / resize allocates.
+    let rgba = &mut state.rgba;
+    rgba.resize(buffer.len() * 4, 0);
     for (dst, src) in rgba.chunks_exact_mut(4).zip(buffer.iter()) {
         dst[0] = (src >> 16) as u8;
         dst[1] = (src >> 8) as u8;
@@ -287,12 +391,17 @@ fn render_frame(canvas: &HtmlCanvasElement, ctx: &CanvasRenderingContext2d, stat
         dst[3] = 255;
     }
     let image = ImageData::new_with_u8_clamped_array_and_sh(
-        wasm_bindgen::Clamped(&rgba),
+        wasm_bindgen::Clamped(&rgba[..]),
         bw,
         bh,
     )
     .unwrap();
-    ctx.put_image_data(&image, 0.0, 0.0).unwrap();
+    // Draw into the offscreen canvas first, then blit once. The visible
+    // canvas is never observed half-written by the compositor.
+    state.back_ctx.put_image_data(&image, 0.0, 0.0).unwrap();
+    ctx.draw_image_with_html_canvas_element(&state.back, 0.0, 0.0)
+        .unwrap();
+    state.dirty = false;
 }
 
 fn request_animation_frame(f: &Closure<dyn FnMut()>) {

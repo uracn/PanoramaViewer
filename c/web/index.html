@@ -2,17 +2,144 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
-  <title>Panorama Viewer - C/Emscripten 验证版</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>全景浏览器 · C</title>
+  <link rel="manifest" href="./manifest.webmanifest">
+  <meta name="theme-color" content="#12192d">
+  <link rel="apple-touch-icon" href="./icon-192.png">
   <style>
-    body { font: 14px system-ui; margin: 16px; }
-    canvas { width: 100%; max-width: 1280px; display: block; cursor: grab; }
+    :root {
+      color-scheme: dark;
+      --bg: #080d1a;
+      --panel: rgba(18, 25, 45, .88);
+      --line: #283457;
+      --accent: #6d9bff;
+      --text: #e9eefb;
+      --muted: #93a2c4;
+    }
+    * { box-sizing: border-box; }
+    html, body { height: 100%; margin: 0; }
+    body {
+      font: 14px/1.5 system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+      color: var(--text);
+      background: radial-gradient(1100px 700px at 15% -15%, #1c2a53 0%, var(--bg) 62%);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .toolbar {
+      flex: 0 0 auto;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+      padding: 10px 16px;
+      background: var(--panel);
+      border-bottom: 1px solid var(--line);
+      backdrop-filter: blur(12px);
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      font-weight: 650;
+      letter-spacing: .02em;
+      white-space: nowrap;
+    }
+    .brand::before {
+      content: "";
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: var(--accent);
+      box-shadow: 0 0 12px var(--accent);
+    }
+    .tag {
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--accent);
+      border: 1px solid #35509a;
+      border-radius: 999px;
+      padding: 1px 8px;
+    }
+    .hint { color: var(--muted); font-size: 12px; }
+    .status {
+      margin-left: auto;
+      max-width: 42vw;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      padding: 4px 11px;
+      font-size: 12px;
+      color: var(--muted);
+      background: #0b1226;
+      border: 1px solid var(--line);
+      border-radius: 999px;
+    }
+    input[type=file] {
+      font: inherit;
+      font-size: 12px;
+      color: var(--text);
+      background: #0d1630;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 5px 9px;
+      max-width: 240px;
+    }
+    input[type=file]::file-selector-button {
+      font: inherit;
+      color: #fff;
+      background: #2f57b8;
+      border: 0;
+      border-radius: 5px;
+      padding: 4px 10px;
+      margin-right: 9px;
+      cursor: pointer;
+    }
+    input[type=file]::file-selector-button:hover { background: #3b6ad8; }
+    .stage { position: relative; flex: 1 1 auto; min-height: 0; }
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      cursor: grab;
+      touch-action: none;
+      background: #04070f;
+    }
+    canvas:active { cursor: grabbing; }
+    .badge {
+      position: absolute;
+      left: 14px;
+      bottom: 12px;
+      pointer-events: none;
+      font-size: 11px;
+      letter-spacing: .04em;
+      color: var(--muted);
+      background: rgba(8, 13, 26, .62);
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      padding: 4px 10px;
+      backdrop-filter: blur(6px);
+    }
   </style>
 </head>
 <body>
-  <div id="status">加载中…</div>
-  <input id="file" type="file" accept=".jpg,.jpeg,.png,.hdr,.exr">
-  <canvas id="view"></canvas>
-  <script src="shell.js?v=5"></script>
-  <script src="panorama.js?v=5"></script>
+  <header class="toolbar">
+    <div class="brand">全景浏览器 <span class="tag">C / Emscripten</span></div>
+    <input id="file" type="file" accept=".jpg,.jpeg,.png,.hdr,.exr">
+    <span class="hint">拖拽旋转 · 滚轮缩放 · 方向键旋转 · R 重置</span>
+    <span id="status" class="status">加载中…</span>
+  </header>
+  <main class="stage">
+    <canvas id="view"></canvas>
+    <div class="badge">等距柱状全景 · 纯 CPU 渲染</div>
+  </main>
+  <script src="shell.js?v=6"></script>
+  <script src="panorama.js?v=6"></script>
+  <script>
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('./sw.js').catch((e) => console.warn('SW 注册失败', e));
+    }
+  </script>
 </body>
 </html>

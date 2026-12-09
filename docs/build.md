@@ -25,7 +25,12 @@ bash scripts/build-release.sh    # 桌面端 + UPX（可选）
 bash scripts/build-release.sh --no-upx
 ```
 
-`build-web.sh` 会优先使用 PATH 中的 `wasm-opt`；找不到时保留 wasm-bindgen 原始输出。
+`build-web.sh` 会优先使用 PATH 中的 `wasm-opt`；找不到时保留 wasm-bindgen 原始输出。极致压缩要点：
+- 脚本通过 `RUSTFLAGS` 传入 `-Zunstable-options -Cpanic=immediate-abort`（仅 nightly，不影响 stable 桌面构建），从 std 中移除 panic 格式化代码，raw wasm 约省 88 KB。
+- `wasm-opt` 跑两轮 `-Oz --strip-debug --strip-producers`，带完整 feature flags（`--enable-bulk-memory-opt` 等）。新版 Binaryen（>=129）需要这些 flag 才能通过 `memory.fill` 校验；旧版 117 不认识 `--enable-bulk-memory-opt`，脚本会自动回退到兼容 flag 组合。实测 Binaryen 129/132 单轮 492,903 B、二次 492,630 B，比 117 的 495,485 B 更优。
+- 建议使用 Binaryen 129+：`npm install binaryen@132`，然后 `WASM_OPT="node <node_modules>/binaryen/bin/wasm-opt" bash scripts/build-web.sh`。
+
+最终 wasm 约 493 KB（gzip 约 224 KB）。
 
 ## C
 

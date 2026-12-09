@@ -1,4 +1,4 @@
-var CACHE_BUST = 'v=5';
+var CACHE_BUST = 'v=6';
 var Module = {
   locateFile: function (path, prefix) {
     return prefix + path + (/\.wasm$/.test(path) ? '?' + CACHE_BUST : '');
@@ -9,7 +9,7 @@ var Module = {
   },
   onRuntimeInitialized: function () {
     ready = true;
-    statusEl.textContent = 'C/Emscripten 验证版：选择/拖入/URL 参数加载 JPG/PNG/HDR/EXR';
+    statusEl.textContent = '就绪 · 选择或拖入全景图';
     requestAnimationFrame(frame);
     loadFromQuery();
   }
@@ -21,13 +21,22 @@ var statusEl = document.getElementById('status');
 var input = document.getElementById('file');
 var ready = false;
 
+var MAX_W = 2560, MAX_H = 1600;
+var dirty = true;
+
 function frame() {
   if (ready && Module._pano_web_has_image()) {
-    var w = Math.max(2, Math.min(1600, canvas.clientWidth | 0));
-    var h = Math.max(2, Math.round(w / 1.6));
-    if (canvas.width !== w) canvas.width = w;
-    if (canvas.height !== h) canvas.height = h;
-    Module._pano_web_render(w, h);
+    var w = Math.max(2, Math.min(MAX_W, canvas.clientWidth | 0));
+    var h = Math.max(2, Math.min(MAX_H, canvas.clientHeight | 0));
+    var resized = canvas.width !== w || canvas.height !== h;
+    if (resized) {
+      canvas.width = w;
+      canvas.height = h;
+    }
+    if (resized || dirty) {
+      Module._pano_web_render(w, h);
+      dirty = false;
+    }
   }
   requestAnimationFrame(frame);
 }
@@ -38,6 +47,7 @@ function loadBytes(bytes, name) {
   HEAPU8.set(bytes, ptr);
   var ok = Module._pano_web_load(ptr, bytes.length);
   Module._free(ptr);
+  if (ok) dirty = true;
   statusEl.textContent = ok ? name : '解码失败：' + name;
 }
 
@@ -81,6 +91,7 @@ canvas.addEventListener('mousedown', function (e) {
   lastX = e.clientX;
   lastY = e.clientY;
   Module._pano_web_drag(lastX, lastY, 0);
+  dirty = true;
 });
 window.addEventListener('mouseup', function () {
   if (!ready) return;
@@ -92,11 +103,13 @@ canvas.addEventListener('mousemove', function (e) {
   lastX = e.clientX;
   lastY = e.clientY;
   Module._pano_web_drag(lastX, lastY, 1);
+  dirty = true;
 });
 canvas.addEventListener('wheel', function (e) {
   e.preventDefault();
   if (!ready) return;
   Module._pano_web_zoom(-e.deltaY / 100);
+  dirty = true;
 }, { passive: false });
 window.addEventListener('keydown', function (e) {
   if (!ready) return;
@@ -107,4 +120,6 @@ window.addEventListener('keydown', function (e) {
   else if (e.key === '[') Module._pano_web_exposure(1 / 1.25);
   else if (e.key === ']') Module._pano_web_exposure(1.25);
   else if (e.key === 'r' || e.key === 'R') Module._pano_web_reset();
+  else return;
+  dirty = true;
 });

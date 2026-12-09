@@ -66,8 +66,9 @@ mod windows_impl {
 
     pub fn pick_image_file() -> Option<PathBuf> {
         let mut file = vec![0u16; 32_768];
+        // "All files" first so the default filter needs no dropdown.
         let filter = wide(
-            "JPEG (*.jpg;*.jpeg)\0*.jpg;*.jpeg\0PNG (*.png)\0*.png\0HDR (*.hdr)\0*.hdr\0EXR (*.exr)\0*.exr\0All (*.*)\0*.*\0\0",
+            "All (*.*)\0*.*\0JPEG (*.jpg;*.jpeg)\0*.jpg;*.jpeg\0PNG (*.png)\0*.png\0HDR (*.hdr)\0*.hdr\0EXR (*.exr)\0*.exr\0\0",
         );
         let title = wide("选择全景图（2:1 等距柱状 JPG / PNG / HDR / EXR）");
 
@@ -201,6 +202,7 @@ mod unix_impl {
                 vec![
                     "--file-selection".into(),
                     format!("--title={title}"),
+                    "--file-filter=All | *".into(),
                     "--file-filter=Panorama | *.jpg *.jpeg *.png *.hdr *.exr".into(),
                 ],
             ),
