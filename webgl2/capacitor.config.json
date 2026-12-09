@@ -1,0 +1,9 @@
+{
+  "appId": "com.urastudio.webgl2",
+  "appName": "WebGL2",
+  "webDir": "web-dist",
+  "bundledWebRuntime": false,
+  "android": {
+    "allowMixedContent": false
+  }
+}

@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>全景浏览器 · WebGL2</title>
+  <meta name="theme-color" content="#10172a">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" href="./icon-192.png">
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <header class="toolbar">
+    <div class="brand">全景浏览器 <span class="tag">WebGL2</span></div>
+    <input id="file" type="file" accept=".jpg,.jpeg,.png,.webp">
+    <span class="hint">拖拽旋转 · 滚轮缩放 · 方向键旋转 · 空格自动旋转 · R 重置</span>
+    <span id="status" class="status">初始化中…</span>
+  </header>
+  <main class="stage">
+    <canvas id="view"></canvas>
+  </main>
+  <script>
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('./sw.js').catch((e) => console.warn('SW 注册失败', e));
+    }
+  </script>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

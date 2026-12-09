@@ -1,11 +1,51 @@
 # 构建说明
 
-所有构建产物都写入各实现目录下的 `web-dist/`、`web/` 或 `build/`，并已被 `.gitignore` 排除。仓库不分发第三方工具链二进制。
+除 `js/` 源码即静态站点外，所有构建产物都写入各实现目录下的 `web-dist/`、`web/` 或 `build/`，并已被 `.gitignore` 排除。仓库不分发第三方工具链二进制。
 
 ## 通用依赖
 
 - Git、Python 3（用于本地静态服务器）
 - 可选：`upx`（压缩 Windows 可执行文件）、`wasm-opt` / `wasm-strip`（压缩 wasm）、`esbuild`（压缩 JS 胶水）
+- `js/` 版本只需要支持 ES modules 与 WebGL2 的现代浏览器，无需 Rust / Emscripten / npm 工具链
+
+## JS（纯前端）
+
+`js/` 是原生 JavaScript ES modules 项目，没有构建步骤：
+
+```bash
+python -m http.server 8080
+```
+
+打开 `http://localhost:8080/js/index.html?pano=<图片URL>` 即可。修改源码后刷新浏览器生效；PWA 的 `sw.js` 对 JS/CSS 采用网络优先策略，不会长期锁死旧代码。
+
+## WebGL2
+
+`webgl2/` 是 Rust + WebGL2 实现，Rust 负责解码、纹理上传和交互状态，球面采样在 GPU fragment shader 中完成。
+
+依赖：
+
+- Rust 稳定版（Windows 下使用 `stable-x86_64-pc-windows-msvc`）
+- `wasm32-unknown-unknown` target
+- `wasm-bindgen-cli`
+- 桌面 exe：`wry` / `tao`，并需要 WebView2 Runtime
+- Android APK：Node.js、Android SDK、JDK，Capacitor 由构建脚本安装
+
+命令：
+
+```bash
+cd webgl2
+bash scripts/build-web.sh        # Web/PWA 产物写入 webgl2/web-dist/
+bash scripts/build-desktop.sh    # Windows exe + web-dist，写入 webgl2/release/
+bash scripts/build-android.sh    # Capacitor 同步并构建 Android APK
+```
+
+本地预览：
+
+```text
+http://localhost:8080/webgl2/web-dist/index.html?pano=<图片URL>
+```
+
+`scripts/build-web.sh` 会查找 `wasm-opt`；找不到时保留 wasm-bindgen 输出。桌面构建脚本会先构建 `web-dist/`，再生成 `webgl2.exe`。Android 构建脚本会自动探测常见 Visual Studio 安装的 Android SDK / JDK，并用 `scripts/patch-android.sh` 适配本机已安装的平台与 build-tools 版本。
 
 ## Rust
 
@@ -85,4 +125,4 @@ make clean
 python -m http.server 8080
 ```
 
-然后打开对应实现的 `index.html`，并通过 `?pano=`、`?url=` 或 `?glb=` 传入图片地址。远程图片需要允许跨域读取。
+然后打开对应实现的 `index.html`，并通过 `?pano=`、`?url=` 或 `?glb=` 传入图片地址。JS 版地址为 `http://localhost:8080/js/index.html?pano=<图片URL>`。远程图片需要允许跨域读取。

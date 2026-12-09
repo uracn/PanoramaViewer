@@ -1,0 +1,59 @@
+[package]
+name = "webgl2"
+version = "0.1.0"
+edition = "2021"
+description = "WebGL2 GPU-accelerated panorama viewer"
+license = "MIT"
+publish = false
+
+[lib]
+name = "webgl2"
+crate-type = ["cdylib", "rlib"]
+
+[[bin]]
+name = "webgl2"
+path = "src/main.rs"
+required-features = ["desktop"]
+
+[features]
+default = []
+desktop = ["dep:wry", "dep:tao", "dep:tiny_http"]
+
+[dependencies]
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
+js-sys = "0.3"
+wry = { version = "0.54", optional = true }
+tao = { version = "0.34", optional = true }
+tiny_http = { version = "0.12", optional = true }
+web-sys = { version = "0.3", features = [
+  "Window",
+  "Document",
+  "HtmlElement",
+  "HtmlCanvasElement",
+  "HtmlInputElement",
+  "FileList",
+  "File",
+  "WebGl2RenderingContext",
+  "WebGlRenderingContext",
+  "WebGlProgram",
+  "WebGlShader",
+  "WebGlBuffer",
+  "WebGlTexture",
+  "WebGlUniformLocation",
+  "ImageBitmap",
+  "Blob",
+  "Response",
+  "Event",
+  "MouseEvent",
+  "WheelEvent",
+  "KeyboardEvent",
+  "console",
+] }
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

@@ -1,0 +1,7 @@
+{
+  "name": "webgl2",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "WebGL2 panorama viewer Android packaging host"
+}
