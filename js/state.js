@@ -12,9 +12,7 @@ export class ViewerState {
     this.yaw = 0;
     this.pitch = 0;
     this.fov = DEFAULT_FOV;
-    this.dragging = false;
     this.autoRotate = false;
-    this.lastMouse = null;
     this.dirty = true;
   }
 
@@ -26,6 +24,12 @@ export class ViewerState {
 
   zoom(steps) {
     this.fov = clamp(this.fov * Math.pow(0.9, steps), MIN_FOV, MAX_FOV);
+    this.dirty = true;
+  }
+
+  zoomByRatio(ratio) {
+    if (!Number.isFinite(ratio) || ratio <= 0) return;
+    this.fov = clamp(this.fov * ratio, MIN_FOV, MAX_FOV);
     this.dirty = true;
   }
 

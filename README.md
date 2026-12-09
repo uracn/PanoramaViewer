@@ -2,7 +2,7 @@
 
 等距柱状（equirectangular 2:1）全景浏览器。仓库提供五种实现：`rust/`、`c/`、`assembly/` 三种 CPU WebAssembly 实现，`webgl2/` Rust + WebGL2 实现，以及 `js/` 原生 JavaScript 纯前端实现，用于对比体积、加载速度、逐像素渲染性能和 GPU 加速路线。
 
-前三种 CPU 实现把每个屏幕像素投射一条射线到球面，换算成经纬度纹理坐标后做采样；HDR/EXR 走自动曝光与 ACES filmic 色调映射。渲染结果为 Canvas 2D `putImageData`，不依赖 GPU 后端。`webgl2/` 与 `js/` 都把球面采样交给 WebGL2 fragment shader，像素处理在 GPU 完成；`js/` 没有 wasm 层，源码即静态站点。
+前三种 CPU 实现把每个屏幕像素投射一条射线到球面，换算成经纬度纹理坐标后做采样；HDR/EXR 走自动曝光与 ACES filmic 色调映射。渲染结果为 Canvas 2D `putImageData`，不依赖 GPU 后端。`webgl2/` 与 `js/` 都把球面采样交给 WebGL2 fragment shader，像素处理在 GPU 完成；`js/` 没有 wasm 层，源码即静态站点，并提供博客嵌入页、触摸手势与加载阶段的 HDR/EXR 解码。
 
 ## 五种实现
 
@@ -12,16 +12,17 @@
 | `c/` | C + Emscripten | 体积与性能均衡，支持 JPG/PNG/HDR/EXR |
 | `assembly/` | 手写 WAT + 约 7 KB JS 壳 | 体积下限参考，功能精简 |
 | `webgl2/` | Rust + WebGL2 | GPU 球面采样，Web/PWA/桌面/Android 多端构建 |
-| `js/` | 原生 JS ES modules + WebGL2 | 纯前端、无依赖、无构建步骤，源码即静态站点 |
+| `js/` | 原生 JS ES modules + WebGL2 | 纯前端、无依赖、无构建步骤，源码即静态站点；支持触摸、HDR 与受限 EXR |
 
 仓库只保留本项目源码、必要的第三方图像解码库和构建脚本；不包含任何站点体积对比脚本、部署产物或旧仓库历史。
 
 ## 功能
 
-- 鼠标拖拽旋转、滚轮缩放、方向键旋转、重置
+- 鼠标拖拽 / 单指拖动旋转、滚轮 / 双指捏合缩放、方向键旋转、重置
 - URL 查询参数 `?pano=`、`?url=`、`?glb=` 加载远程全景图
-- JPG/PNG：浏览器端解码；HDR：内建 Radiance RGBE 解码；EXR：Rust/C 版支持
-- 自动曝光与 ACES 色调映射（Rust/C 版）
+- JPG/PNG/WebP：浏览器端解码；HDR：Radiance RGBE 解码（Rust/C/JS 版）；EXR：Rust/C 版完整支持，JS 版支持未压缩扫描线 HALF/FLOAT
+- 自动曝光与 ACES 色调映射（Rust/C/JS 版）
+- `js/embed.html` 提供博客 iframe 嵌入页，含全屏按钮与加载/错误提示
 - CPU 实现：逐像素采样，Canvas 2D 呈现；`webgl2/` / `js/`：fragment shader 采样
 
 ## 目录结构
@@ -54,6 +55,7 @@ http://localhost:8080/c/web/index.html?pano=<图片URL>
 http://localhost:8080/assembly/web/index.html?pano=<图片URL>
 http://localhost:8080/webgl2/web-dist/index.html?pano=<图片URL>
 http://localhost:8080/js/index.html?pano=<图片URL>
+http://localhost:8080/js/embed.html?pano=<图片URL>
 ```
 
 构建命令：

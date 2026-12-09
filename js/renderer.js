@@ -1,6 +1,10 @@
 import { FRAGMENT_SHADER, VERTEX_SHADER } from './shaders.js';
 import { AUTO_ROTATE_STEP } from './state.js';
 
+const MAX_PIXEL_RATIO = 2;
+const MAX_RENDER_PIXELS = 4 * 1024 * 1024;
+const MAX_RENDER_DIMENSION = 4096;
+
 export class WebGL2Renderer {
   constructor(canvas) {
     const gl = canvas.getContext('webgl2', { alpha: false, antialias: false });
@@ -62,11 +66,19 @@ export class WebGL2Renderer {
     return { width: this.texW, height: this.texH };
   }
 
+  loadPixels(pixels, width, height) {
+    const gl = this.gl;
+    gl.bindTexture(gl.TEXTURE_2D, this.texture);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+    this.texW = width;
+    this.texH = height;
+    return { width, height };
+  }
+
   render(state) {
     const gl = this.gl;
     const canvas = this.canvas;
-    const w = Math.max(1, canvas.clientWidth);
-    const h = Math.max(1, canvas.clientHeight);
+    const { width: w, height: h } = renderSize(canvas);
 
     if (canvas.width !== w || canvas.height !== h) {
       canvas.width = w;
@@ -94,6 +106,23 @@ export class WebGL2Renderer {
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     state.dirty = false;
   }
+}
+
+function renderSize(canvas) {
+  const ratio = Math.min(window.devicePixelRatio || 1, MAX_PIXEL_RATIO);
+  let width = Math.max(1, Math.round(canvas.clientWidth * ratio));
+  let height = Math.max(1, Math.round(canvas.clientHeight * ratio));
+
+  const scale = Math.min(
+    1,
+    MAX_RENDER_DIMENSION / Math.max(width, height),
+    Math.sqrt(MAX_RENDER_PIXELS / (width * height)),
+  );
+  if (scale < 1) {
+    width = Math.max(1, Math.floor(width * scale));
+    height = Math.max(1, Math.floor(height * scale));
+  }
+  return { width, height };
 }
 
 function compileShader(gl, type, source) {

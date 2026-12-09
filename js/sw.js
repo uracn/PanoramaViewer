@@ -1,12 +1,18 @@
-const CACHE = 'js-v1';
+const CACHE = 'js-v2';
 const SHELL = [
   './',
   './index.html',
+  './embed.html',
   './style.css',
   './app.js',
   './renderer.js',
   './shaders.js',
   './state.js',
+  './decode.js',
+  './decode.worker.js',
+  './hdr.js',
+  './exr.js',
+  './tonemap.js',
   './manifest.webmanifest',
   './icon-192.png',
   './icon-512.png'
