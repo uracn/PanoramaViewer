@@ -1,0 +1,59 @@
+[package]
+name = "wgpu-panorama"
+version = "0.1.0"
+edition = "2021"
+description = "Cross-platform GPU panorama viewer built with Rust and wgpu"
+license = "MIT"
+publish = false
+
+[lib]
+name = "wgpu_panorama"
+crate-type = ["rlib", "cdylib"]
+
+[[bin]]
+name = "wgpu-panorama"
+path = "src/main.rs"
+required-features = ["native"]
+
+[features]
+default = ["native"]
+native = []
+web = []
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+wgpu = "0.20"
+bytemuck = { version = "1", features = ["derive"] }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "hdr", "exr", "webp"] }
+
+[target.'cfg(all(not(target_arch = "wasm32"), not(target_os = "android"), not(target_os = "ios")))'.dependencies]
+winit = "0.29"
+rfd = "0.15"
+pollster = "0.3"
+
+[target.'cfg(target_os = "android")'.dependencies]
+jni = "0.21"
+ndk = "0.9"
+raw-window-handle = "0.6"
+pollster = "0.3"
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wgpu = { version = "0.20", default-features = false, features = ["webgpu", "wgsl"] }
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
+js-sys = "0.3"
+bytemuck = { version = "1", features = ["derive"] }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "hdr", "exr"] }
+web-sys = { version = "0.3", features = [
+  "Window",
+  "Document",
+  "HtmlCanvasElement",
+  "Element",
+  "console",
+] }
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

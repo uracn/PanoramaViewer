@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>全景浏览</title>
+  <meta name="theme-color" content="#10172a">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" href="./icon-192.png">
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body class="embed">
+  <main class="stage">
+    <canvas id="view" aria-label="全景画布"></canvas>
+    <div id="overlay" class="overlay" role="status" aria-live="polite">
+      <div class="overlay-card">
+        <h1 id="overlay-title" class="overlay-title">加载中</h1>
+        <p id="overlay-message" class="overlay-message"></p>
+        <p id="overlay-hint" class="overlay-hint"></p>
+      </div>
+    </div>
+    <button id="fullscreen" class="fullscreen-btn" type="button" aria-label="进入全屏">全屏</button>
+  </main>
+  <script>
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('./sw.js').catch((e) => console.warn('SW 注册失败', e));
+    }
+  </script>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

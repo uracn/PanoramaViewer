@@ -1,0 +1,277 @@
+import init, {
+  init_viewer,
+  resize_viewer,
+  load_bytes,
+  load_rgba,
+  drag_by,
+  zoom_steps,
+  zoom_by_ratio,
+  reset_view,
+  toggle_auto_rotate,
+  render_frame,
+} from './wgpu_panorama.js';
+
+const canvas = document.getElementById('view');
+const statusEl = document.getElementById('status');
+const fileInput = document.getElementById('file');
+const overlay = document.getElementById('overlay');
+const overlayTitle = document.getElementById('overlay-title');
+const overlayMessage = document.getElementById('overlay-message');
+const overlayHint = document.getElementById('overlay-hint');
+const fullscreenBtn = document.getElementById('fullscreen');
+
+const pointers = new Map();
+let pinch = null;
+
+function setStatus(text) {
+  if (statusEl) statusEl.textContent = text;
+}
+
+function setOverlay(kind, title, message, hint = '') {
+  if (!overlay) {
+    setStatus(title + (message ? '：' + message : ''));
+    return;
+  }
+  overlay.classList.toggle('is-hidden', kind === 'none');
+  overlay.classList.toggle('is-error', kind === 'error');
+  if (overlayTitle) overlayTitle.textContent = title || '';
+  if (overlayMessage) overlayMessage.textContent = message || '';
+  if (overlayHint) overlayHint.textContent = hint || '';
+}
+
+function friendlyError(error) {
+  const message = error && error.message ? error.message : String(error);
+  if (/WebGPU|adapter|surface|shader|wasm/i.test(message)) {
+    return {
+      title: 'WebGPU 不可用',
+      message,
+      hint: '请使用支持 WebGPU 的现代浏览器，并确认已开启硬件加速。',
+    };
+  }
+  if (/CORS|HTTP 4|Failed to fetch|NetworkError/i.test(message)) {
+    return {
+      title: '图片加载失败',
+      message,
+      hint: '请确认图片地址可访问；跨域图片需要开启 CORS。',
+    };
+  }
+  if (/EXR|HDR|解码|decode/i.test(message)) {
+    return {
+      title: '格式不受支持',
+      message,
+      hint: '支持 JPG/PNG/WebP、Radiance HDR 与未压缩扫描线 EXR。',
+    };
+  }
+  return { title: '加载失败', message, hint: '请检查图片地址或文件是否完整。' };
+}
+
+function showLoadError(error) {
+  console.error('[wgpu] 加载失败', error);
+  const info = friendlyError(error);
+  setOverlay('error', info.title, info.message, info.hint);
+  setStatus('加载失败：' + (error && error.message ? error.message : error));
+}
+
+function parsePanoUrl(value) {
+  let url;
+  try {
+    url = new URL(value, location.href);
+  } catch {
+    throw new Error('全景地址无效');
+  }
+  if (!['http:', 'https:', 'blob:', 'data:'].includes(url.protocol)) {
+    throw new Error('不允许的 URL 协议：' + url.protocol);
+  }
+  return url.toString();
+}
+
+async function loadBlob(blob, name) {
+  const head = new Uint8Array(await blob.slice(0, 16).arrayBuffer());
+  const isEXR = head[0] === 0x76 && head[1] === 0x2f && head[2] === 0x31 && head[3] === 0x01;
+  const isHDR = /\.hdr$/i.test(name) || (head[0] === 0x23 && head[1] === 0x3f);
+
+  if (isHDR || isEXR) {
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    load_bytes(bytes, name);
+    return;
+  }
+
+  const bitmap = await createImageBitmap(blob);
+  const surface = new OffscreenCanvas(bitmap.width, bitmap.height);
+  const context = surface.getContext('2d');
+  context.drawImage(bitmap, 0, 0);
+  const imageData = context.getImageData(0, 0, bitmap.width, bitmap.height);
+  load_rgba(new Uint8Array(imageData.data.buffer), bitmap.width, bitmap.height);
+  bitmap.close();
+}
+
+async function loadPanorama(value, label) {
+  setOverlay('loading', '正在加载全景', label || '准备图片…', '加载完成后即可拖拽查看');
+  setStatus('加载中…');
+  try {
+    const url = parsePanoUrl(value);
+    const response = await fetch(url);
+    if (!response.ok) throw new Error('HTTP ' + response.status);
+    const blob = await response.blob();
+    const name = url.split('/').pop() || label || 'panorama';
+    await loadBlob(blob, name);
+    setStatus(label || url);
+    setOverlay('none', '', '');
+  } catch (error) {
+    showLoadError(error);
+  }
+}
+
+async function loadFile(file) {
+  setOverlay('loading', '正在读取图片', file.name, 'HDR/EXR 可能需要几秒');
+  setStatus('读取中…');
+  try {
+    await loadBlob(file, file.name);
+    setStatus(file.name);
+    setOverlay('none', '', '');
+  } catch (error) {
+    showLoadError(error);
+  }
+}
+
+function firstTwoPointers() {
+  const iterator = pointers.values();
+  return [iterator.next().value, iterator.next().value];
+}
+
+function pointerDistance(a, b) {
+  if (!a || !b) return 0;
+  return Math.hypot(a.x - b.x, a.y - b.y);
+}
+
+function installEvents() {
+  canvas.addEventListener('pointerdown', (event) => {
+    if (event.pointerType === 'mouse' && event.button !== 0) return;
+    try {
+      canvas.setPointerCapture(event.pointerId);
+    } catch {
+    }
+    pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    if (pointers.size >= 2) {
+      const [a, b] = firstTwoPointers();
+      pinch = { distance: pointerDistance(a, b) };
+    }
+  });
+
+  canvas.addEventListener('pointermove', (event) => {
+    const previous = pointers.get(event.pointerId);
+    if (!previous) return;
+    const dx = event.clientX - previous.x;
+    const dy = event.clientY - previous.y;
+    previous.x = event.clientX;
+    previous.y = event.clientY;
+    if (pointers.size === 1) {
+      drag_by(dx, dy);
+    } else if (pointers.size >= 2 && pinch) {
+      const [a, b] = firstTwoPointers();
+      const distance = pointerDistance(a, b);
+      if (distance > 0 && pinch.distance > 0) zoom_by_ratio(pinch.distance / distance);
+    }
+  });
+
+  const endPointer = (event) => {
+    if (!pointers.has(event.pointerId)) return;
+    pointers.delete(event.pointerId);
+    if (canvas.hasPointerCapture(event.pointerId)) canvas.releasePointerCapture(event.pointerId);
+    pinch = null;
+    if (pointers.size >= 2) {
+      const [a, b] = firstTwoPointers();
+      pinch = { distance: pointerDistance(a, b) };
+    }
+  };
+  canvas.addEventListener('pointerup', endPointer);
+  canvas.addEventListener('pointercancel', endPointer);
+  canvas.addEventListener('lostpointercapture', endPointer);
+
+  canvas.addEventListener('wheel', (event) => {
+    event.preventDefault();
+    zoom_steps(-event.deltaY / 100);
+  }, { passive: false });
+
+  window.addEventListener('keydown', (event) => {
+    switch (event.key) {
+      case 'ArrowLeft': drag_by(-12, 0); break;
+      case 'ArrowRight': drag_by(12, 0); break;
+      case 'ArrowUp': drag_by(0, -12); break;
+      case 'ArrowDown': drag_by(0, 12); break;
+      case '+': case '=': zoom_steps(1); break;
+      case '-': case '_': zoom_steps(-1); break;
+      case ' ': toggle_auto_rotate(); break;
+      case 'r': case 'R': reset_view(); break;
+      default: return;
+    }
+    event.preventDefault();
+  });
+
+  if (fileInput) {
+    fileInput.addEventListener('change', () => {
+      const file = fileInput.files && fileInput.files[0];
+      if (file) loadFile(file);
+    });
+  }
+
+  if (fullscreenBtn) {
+    fullscreenBtn.addEventListener('click', async () => {
+      try {
+        if (document.fullscreenElement) await document.exitFullscreen();
+        else await canvas.requestFullscreen();
+      } catch (error) {
+        setStatus('全屏失败：' + error.message);
+      }
+    });
+    document.addEventListener('fullscreenchange', () => {
+      fullscreenBtn.textContent = document.fullscreenElement ? '退出全屏' : '全屏';
+    });
+  }
+
+  if ('ResizeObserver' in window) {
+    const observer = new ResizeObserver(() => resize_viewer(canvas.clientWidth, canvas.clientHeight));
+    observer.observe(canvas);
+  }
+}
+
+function startFrameLoop() {
+  function frame() {
+    render_frame();
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+}
+
+async function main() {
+  if (!navigator.gpu) {
+    setOverlay('error', 'WebGPU 不可用', '当前浏览器未提供 WebGPU。', '请使用新版 Chrome/Edge/Safari，或启用硬件加速。');
+    setStatus('WebGPU 不可用');
+    return;
+  }
+  try {
+    await init();
+    await init_viewer('view');
+  } catch (error) {
+    showLoadError(error);
+    return;
+  }
+
+  installEvents();
+  resize_viewer(canvas.clientWidth, canvas.clientHeight);
+  startFrameLoop();
+
+  const params = new URLSearchParams(location.search);
+  const url = params.get('pano') || params.get('url') || params.get('glb');
+  if (url) {
+    loadPanorama(url, url);
+  } else {
+    const hint = fileInput
+      ? '可选择本地 JPG/PNG/WebP/HDR/EXR 文件，或使用 ?pano=<图片URL>'
+      : '请在地址中添加 ?pano=<图片URL>';
+    setOverlay('info', '等待全景图', '尚未指定全景图片', hint);
+    setStatus('等待全景图');
+  }
+}
+
+main();

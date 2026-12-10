@@ -4,6 +4,17 @@
 /rust/release/
 /rust/*.log
 
+# wgpu
+/wgpu/target/
+/wgpu/release/
+/wgpu/*.log
+/wgpu/android/local.properties
+/wgpu/android/keystore/
+/wgpu/android/.gradle/
+/wgpu/android/build/
+/wgpu/android/app/build/
+/wgpu/android/app/src/main/jniLibs/
+
 # C
 /c/build/
 *.obj

@@ -117,6 +117,36 @@ make size
 make clean
 ```
 
+## wgpu
+
+`wgpu/` 是 Rust + wgpu 的多端实现：桌面原生、Android/iOS 原生与 WebGPU PWA 共用同一套核心。
+
+依赖：
+
+- Rust 稳定版与 `wasm32-unknown-unknown` target
+- `wasm-bindgen-cli`（Web 构建）
+- 桌面：`winit` / `rfd`，无需 WebView2
+- Android：Android SDK/NDK、JDK、`cargo-ndk`、Gradle
+- iOS：macOS、Xcode、iOS SDK、`aarch64-apple-ios` target
+
+命令：
+
+```bash
+cd wgpu
+bash scripts/build-desktop.sh    # 桌面原生程序写入 wgpu/release/
+bash scripts/build-web.sh        # wasm + wasm-bindgen 产物写入 wgpu/web/
+bash scripts/build-android.sh    # cargo-ndk + Gradle 构建 Android APK
+bash scripts/build-ios.sh        # Rust 静态库，需再用 Xcode 链接
+```
+
+Web 本地预览：
+
+```text
+http://localhost:8080/wgpu/web/index.html?pano=<图片URL>
+```
+
+Android Release APK 已在本机 Windows + Android SDK/NDK/JDK 21 环境中构建成功，并使用 `apksigner` 验证 v2 签名；产物为 `wgpu/release/wgpu-panorama-release.apk`。iOS 仍需 macOS + Xcode 构建。本机默认 SDK/JDK 路径写入 `wgpu/android/local.properties`，keystore 与该文件均不提交。
+
 ## 本地预览
 
 在仓库根目录启动静态服务器：

@@ -1,10 +1,10 @@
 # Panorama Viewer
 
-等距柱状（equirectangular 2:1）全景浏览器。仓库提供五种实现：`rust/`、`c/`、`assembly/` 三种 CPU WebAssembly 实现，`webgl2/` Rust + WebGL2 实现，以及 `js/` 原生 JavaScript 纯前端实现，用于对比体积、加载速度、逐像素渲染性能和 GPU 加速路线。
+等距柱状（equirectangular 2:1）全景浏览器。仓库提供六种实现：`rust/`、`c/`、`assembly/` 三种 CPU WebAssembly 实现，`webgl2/` Rust + WebGL2 实现，`js/` 原生 JavaScript 纯前端实现，以及 `wgpu/` Rust + wgpu 多端 GPU 实现，用于对比体积、加载速度、逐像素渲染性能和 GPU 加速路线。
 
-前三种 CPU 实现把每个屏幕像素投射一条射线到球面，换算成经纬度纹理坐标后做采样；HDR/EXR 走自动曝光与 ACES filmic 色调映射。渲染结果为 Canvas 2D `putImageData`，不依赖 GPU 后端。`webgl2/` 与 `js/` 都把球面采样交给 WebGL2 fragment shader，像素处理在 GPU 完成；`js/` 没有 wasm 层，源码即静态站点，并提供博客嵌入页、触摸手势与加载阶段的 HDR/EXR 解码。
+前三种 CPU 实现把每个屏幕像素投射一条射线到球面，换算成经纬度纹理坐标后做采样；HDR/EXR 走自动曝光与 ACES filmic 色调映射。渲染结果为 Canvas 2D `putImageData`，不依赖 GPU 后端。`webgl2/` 与 `js/` 都把球面采样交给 WebGL2 fragment shader，像素处理在 GPU 完成；`js/` 没有 wasm 层，源码即静态站点，并提供博客嵌入页、触摸手势与加载阶段的 HDR/EXR 解码。`wgpu/` 用一份 Rust 核心覆盖桌面原生、Android/iOS 原生与 WebGPU PWA，是本项目的新 GPU 技术栈路线。
 
-## 五种实现
+## 六种实现
 
 | 目录 | 技术 | 定位 |
 |---|---|---|
@@ -13,6 +13,7 @@
 | `assembly/` | 手写 WAT + 约 7 KB JS 壳 | 体积下限参考，功能精简 |
 | `webgl2/` | Rust + WebGL2 | GPU 球面采样，Web/PWA/桌面/Android 多端构建 |
 | `js/` | 原生 JS ES modules + WebGL2 | 纯前端、无依赖、无构建步骤，源码即静态站点；支持触摸、HDR 与受限 EXR |
+| `wgpu/` | Rust + wgpu + WGSL | 一份核心多端发布：桌面原生、Android/iOS 原生、WebGPU PWA |
 
 仓库只保留本项目源码、必要的第三方图像解码库和构建脚本；不包含任何站点体积对比脚本、部署产物或旧仓库历史。
 
@@ -20,10 +21,11 @@
 
 - 鼠标拖拽 / 单指拖动旋转、滚轮 / 双指捏合缩放、方向键旋转、重置
 - URL 查询参数 `?pano=`、`?url=`、`?glb=` 加载远程全景图
-- JPG/PNG/WebP：浏览器端解码；HDR：Radiance RGBE 解码（Rust/C/JS 版）；EXR：Rust/C 版完整支持，JS 版支持未压缩扫描线 HALF/FLOAT
-- 自动曝光与 ACES 色调映射（Rust/C/JS 版）
-- `js/embed.html` 提供博客 iframe 嵌入页，含全屏按钮与加载/错误提示
-- CPU 实现：逐像素采样，Canvas 2D 呈现；`webgl2/` / `js/`：fragment shader 采样
+- JPG/PNG/WebP：浏览器端解码；HDR：Radiance RGBE 解码（Rust/C/JS/wgpu 版）；EXR：Rust/C/wgpu 版完整支持，JS 版支持未压缩扫描线 HALF/FLOAT
+- 自动曝光与 ACES 色调映射（Rust/C/JS/wgpu 版）
+- `js/embed.html` 与 `wgpu/web/embed.html` 提供博客 iframe 嵌入页，含全屏按钮与加载/错误提示
+- `wgpu/` 用共享 Rust 核心发布桌面原生、Android/iOS 原生与 WebGPU PWA
+- CPU 实现：逐像素采样，Canvas 2D 呈现；`webgl2/` / `js/` / `wgpu/`：fragment shader 采样
 
 ## 目录结构
 
@@ -34,6 +36,7 @@
 ├── assembly/       WAT 渲染核心、Win64 汇编入口、Web 壳
 ├── webgl2/         Rust + WebGL2 实现、PWA/桌面/Android 构建
 ├── js/             原生 JS + WebGL2 实现、源码即静态站点
+├── wgpu/           Rust + wgpu 实现、多端原生/WebGPU 工程与构建脚本
 ├── benchmarks/     统一测试图与可复跑的浏览器基准脚本
 ├── docs/           架构与构建说明
 └── THIRD_PARTY_NOTICES.md
@@ -56,6 +59,8 @@ http://localhost:8080/assembly/web/index.html?pano=<图片URL>
 http://localhost:8080/webgl2/web-dist/index.html?pano=<图片URL>
 http://localhost:8080/js/index.html?pano=<图片URL>
 http://localhost:8080/js/embed.html?pano=<图片URL>
+http://localhost:8080/wgpu/web/index.html?pano=<图片URL>
+http://localhost:8080/wgpu/web/embed.html?pano=<图片URL>
 ```
 
 构建命令：
@@ -65,6 +70,7 @@ cd rust && bash scripts/build-web.sh
 cd ../c && make web
 cd ../assembly && make wasm
 cd ../webgl2 && bash scripts/build-web.sh
+cd ../wgpu && bash scripts/build-web.sh
 # js/ 无需构建，直接静态托管
 ```
 
