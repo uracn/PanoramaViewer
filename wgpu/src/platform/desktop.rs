@@ -5,7 +5,7 @@ use winit::{
     event::{ElementState, Event, KeyEvent, MouseButton, MouseScrollDelta, WindowEvent},
     event_loop::{ControlFlow, EventLoop, EventLoopWindowTarget},
     keyboard::{KeyCode, PhysicalKey},
-    window::{Fullscreen, Theme, WindowBuilder},
+    window::{Fullscreen, Icon, Theme, WindowBuilder},
 };
 
 use crate::core::{decode::decode_rgba, state::ViewerState};
@@ -18,6 +18,14 @@ pub fn show_error(title: &str, message: &str) {
         .set_description(message)
         .set_level(rfd::MessageLevel::Error)
         .show();
+}
+
+/// 从内嵌品牌图标解码窗口图标（标题栏/任务栏），失败时返回 None 回退到 exe 图标。
+fn load_window_icon() -> Option<Icon> {
+    let image = image::load_from_memory(include_bytes!("../../web/icon-512.png")).ok()?;
+    let rgba = image.to_rgba8();
+    let (width, height) = rgba.dimensions();
+    Icon::from_rgba(rgba.into_raw(), width, height).ok()
 }
 
 fn load_path(renderer: &mut Renderer<'_>, state: &mut ViewerState, path: &Path) {
@@ -50,6 +58,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             .with_title("全景浏览器 · wgpu")
             .with_inner_size(winit::dpi::LogicalSize::new(1280_u32, 800_u32))
             .with_visible(false)
+            .with_window_icon(load_window_icon())
             .build(&event_loop)?,
     ));
 
