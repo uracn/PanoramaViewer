@@ -5,7 +5,7 @@ use winit::{
     event::{ElementState, Event, KeyEvent, MouseButton, MouseScrollDelta, WindowEvent},
     event_loop::{ControlFlow, EventLoop, EventLoopWindowTarget},
     keyboard::{KeyCode, PhysicalKey},
-    window::{Fullscreen, WindowBuilder},
+    window::{Fullscreen, Theme, WindowBuilder},
 };
 
 use crate::core::{decode::decode_rgba, state::ViewerState};
@@ -49,6 +49,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         WindowBuilder::new()
             .with_title("全景浏览器 · wgpu")
             .with_inner_size(winit::dpi::LogicalSize::new(1280_u32, 800_u32))
+            .with_visible(false)
             .build(&event_loop)?,
     ));
 
@@ -62,6 +63,10 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         size.height.max(1),
     ))?;
     let mut state = ViewerState::default();
+    renderer.set_theme(window.theme() == Some(Theme::Dark));
+    // 先呈现一帧主题色占位背景，再显示窗口，避免启动时露出白色窗口底色。
+    let _ = renderer.render(&mut state);
+    window.set_visible(true);
 
     let mut initial_path = std::env::args().nth(1).map(std::path::PathBuf::from);
     if initial_path.is_none() {
@@ -74,6 +79,8 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     } else {
         println!("未选择文件；可拖拽图片到窗口，或使用命令行参数传入路径。");
     }
+    // 兜底：确保事件循环至少渲染一帧，避免预渲染后窗口停留在未合成的画面。
+    state.dirty = true;
 
     let mut dragging = false;
     let mut last_cursor = (0.0_f32, 0.0_f32);
@@ -111,6 +118,10 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     }
                 }
                 WindowEvent::DroppedFile(path) => load_path(&mut renderer, &mut state, &path),
+                WindowEvent::ThemeChanged(theme) => {
+                    renderer.set_theme(theme == Theme::Dark);
+                    state.dirty = true;
+                }
                 WindowEvent::RedrawRequested => {
                     if let Err(error) = renderer.render(&mut state) {
                         show_error("渲染失败", &error);

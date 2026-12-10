@@ -71,6 +71,10 @@ pub struct Renderer<'a> {
     texture: wgpu::Texture,
     width: u32,
     height: u32,
+    /// 当前空闲背景色，随系统主题切换。
+    clear: wgpu::Color,
+    /// 是否已加载全景图（加载后不再绘制空闲背景）。
+    has_panorama: bool,
 }
 
 impl<'a> Renderer<'a> {
@@ -298,6 +302,13 @@ impl<'a> Renderer<'a> {
             texture,
             width: initial_width,
             height: initial_height,
+            clear: wgpu::Color {
+                r: 0.015,
+                g: 0.027,
+                b: 0.055,
+                a: 1.0,
+            },
+            has_panorama: false,
         })
     }
 
@@ -374,7 +385,43 @@ impl<'a> Renderer<'a> {
             ],
         });
         self.texture = texture;
+        self.has_panorama = true;
         Ok(())
+    }
+
+    /// 随系统主题切换更新空闲背景色（清除色 + 占位纹理）。
+    /// 全景图已加载后不改动纹理，避免破坏正在显示的图像。
+    pub fn set_theme(&mut self, dark: bool) {
+        let color = if dark {
+            wgpu::Color { r: 0.015, g: 0.027, b: 0.055, a: 1.0 }
+        } else {
+            wgpu::Color { r: 0.925, g: 0.937, b: 0.949, a: 1.0 }
+        };
+        self.clear = color;
+        if self.has_panorama {
+            return;
+        }
+        let byte = |v: f64| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+        let rgba = [byte(color.r), byte(color.g), byte(color.b), byte(color.a)];
+        self.queue.write_texture(
+            wgpu::ImageCopyTexture {
+                texture: &self.texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            &rgba,
+            wgpu::ImageDataLayout {
+                offset: 0,
+                bytes_per_row: Some(4),
+                rows_per_image: Some(1),
+            },
+            wgpu::Extent3d {
+                width: 1,
+                height: 1,
+                depth_or_array_layers: 1,
+            },
+        );
     }
 
     pub fn render(&mut self, state: &mut ViewerState) -> Result<(), String> {
@@ -409,12 +456,7 @@ impl<'a> Renderer<'a> {
                     view: &view,
                     resolve_target: None,
                     ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color {
-                            r: 0.015,
-                            g: 0.027,
-                            b: 0.055,
-                            a: 1.0,
-                        }),
+                        load: wgpu::LoadOp::Clear(self.clear),
                         store: wgpu::StoreOp::Store,
                     },
                 })],

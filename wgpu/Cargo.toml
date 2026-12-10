@@ -20,6 +20,9 @@ default = ["native"]
 native = []
 web = []
 
+[target.'cfg(windows)'.build-dependencies]
+winres = "0.1"
+
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 wgpu = "0.20"
 bytemuck = { version = "1", features = ["derive"] }
