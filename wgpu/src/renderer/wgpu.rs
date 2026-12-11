@@ -8,7 +8,121 @@ use std::ffi::c_void;
 use std::ptr::NonNull;
 
 const SHADER: &str = include_str!("shader.wgsl");
+const PREVIEW_SHADER: &str = include_str!("preview.wgsl");
 const UNIFORM_SIZE: u64 = 16;
+
+const PREVIEW_BAR_HEIGHT: u32 = 120;
+const COLLAPSED_BAR_HEIGHT: u32 = 32;
+const PREVIEW_BUTTON_WIDTH: u32 = 32;
+const THUMB_WIDTH: u32 = 128;
+const THUMB_HEIGHT: u32 = 88;
+const THUMB_GAP: u32 = 8;
+const THUMB_MARGIN: u32 = 8;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PreviewAction {
+    MainView,
+    Toggle,
+    Select(usize),
+}
+
+struct Solid {
+    texture: wgpu::Texture,
+    bind_group: wgpu::BindGroup,
+}
+
+impl Solid {
+    fn new(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        layout: &wgpu::BindGroupLayout,
+        sampler: &wgpu::Sampler,
+        rgba: [u8; 4],
+    ) -> Self {
+        let texture = create_rgba_texture(device, 1, 1, "solid texture");
+        queue.write_texture(
+            wgpu::ImageCopyTexture {
+                texture: &texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            &rgba,
+            wgpu::ImageDataLayout {
+                offset: 0,
+                bytes_per_row: Some(4),
+                rows_per_image: Some(1),
+            },
+            wgpu::Extent3d {
+                width: 1,
+                height: 1,
+                depth_or_array_layers: 1,
+            },
+        );
+        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: None,
+            layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::Sampler(sampler),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(
+                        &texture.create_view(&wgpu::TextureViewDescriptor::default()),
+                    ),
+                },
+            ],
+        });
+        Self { texture, bind_group }
+    }
+
+    fn write_color(&self, queue: &wgpu::Queue, rgba: [u8; 4]) {
+        queue.write_texture(
+            wgpu::ImageCopyTexture {
+                texture: &self.texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            &rgba,
+            wgpu::ImageDataLayout {
+                offset: 0,
+                bytes_per_row: Some(4),
+                rows_per_image: Some(1),
+            },
+            wgpu::Extent3d {
+                width: 1,
+                height: 1,
+                depth_or_array_layers: 1,
+            },
+        );
+    }
+}
+
+struct PreviewTexture {
+    #[allow(dead_code)]
+    texture: wgpu::Texture,
+    bind_group: wgpu::BindGroup,
+}
+
+fn create_rgba_texture(device: &wgpu::Device, width: u32, height: u32, label: &str) -> wgpu::Texture {
+    device.create_texture(&wgpu::TextureDescriptor {
+        label: Some(label),
+        size: wgpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba8UnormSrgb,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    })
+}
 
 pub fn create_instance() -> wgpu::Instance {
     wgpu::Instance::new(wgpu::InstanceDescriptor {
@@ -75,6 +189,18 @@ pub struct Renderer<'a> {
     clear: wgpu::Color,
     /// 是否已加载全景图（加载后不再绘制空闲背景）。
     has_panorama: bool,
+    preview_pipeline: wgpu::RenderPipeline,
+    preview_bind_group_layout: wgpu::BindGroupLayout,
+    preview_sampler: wgpu::Sampler,
+    previews: Vec<Option<PreviewTexture>>,
+    active_preview: usize,
+    previews_visible: bool,
+    panel: Solid,
+    button_open: Solid,
+    button_closed: Solid,
+    border_active: Solid,
+    border_inactive: Solid,
+    placeholder_thumb: Solid,
 }
 
 impl<'a> Renderer<'a> {
@@ -221,6 +347,69 @@ impl<'a> Renderer<'a> {
             multiview: None,
         });
 
+        let preview_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("preview shader"),
+            source: wgpu::ShaderSource::Wgsl(PREVIEW_SHADER.into()),
+        });
+        let preview_bind_group_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: None,
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+            ],
+        });
+        let preview_pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: None,
+            bind_group_layouts: &[&preview_bind_group_layout],
+            push_constant_ranges: &[],
+        });
+        let preview_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("preview pipeline"),
+            layout: Some(&preview_pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &preview_shader,
+                entry_point: "vs",
+                compilation_options: Default::default(),
+                buffers: &[],
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &preview_shader,
+                entry_point: "fs",
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format,
+                    blend: Some(wgpu::BlendState::REPLACE),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                strip_index_format: None,
+                front_face: wgpu::FrontFace::Ccw,
+                cull_mode: None,
+                polygon_mode: wgpu::PolygonMode::Fill,
+                unclipped_depth: false,
+                conservative: false,
+            },
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            multiview: None,
+        });
+
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: None,
             address_mode_u: wgpu::AddressMode::Repeat,
@@ -231,6 +420,23 @@ impl<'a> Renderer<'a> {
             mipmap_filter: wgpu::FilterMode::Nearest,
             ..Default::default()
         });
+
+        let preview_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: None,
+            address_mode_u: wgpu::AddressMode::ClampToEdge,
+            address_mode_v: wgpu::AddressMode::ClampToEdge,
+            address_mode_w: wgpu::AddressMode::ClampToEdge,
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: wgpu::FilterMode::Nearest,
+            ..Default::default()
+        });
+        let panel = Solid::new(&device, &queue, &preview_bind_group_layout, &preview_sampler, [16, 23, 42, 255]);
+        let button_open = Solid::new(&device, &queue, &preview_bind_group_layout, &preview_sampler, [122, 162, 255, 255]);
+        let button_closed = Solid::new(&device, &queue, &preview_bind_group_layout, &preview_sampler, [147, 162, 196, 255]);
+        let border_active = Solid::new(&device, &queue, &preview_bind_group_layout, &preview_sampler, [122, 162, 255, 255]);
+        let border_inactive = Solid::new(&device, &queue, &preview_bind_group_layout, &preview_sampler, [41, 54, 87, 255]);
+        let placeholder_thumb = Solid::new(&device, &queue, &preview_bind_group_layout, &preview_sampler, [48, 58, 82, 255]);
 
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("initial texture"),
@@ -309,6 +515,18 @@ impl<'a> Renderer<'a> {
                 a: 1.0,
             },
             has_panorama: false,
+            preview_pipeline,
+            preview_bind_group_layout,
+            preview_sampler,
+            previews: Vec::new(),
+            active_preview: 0,
+            previews_visible: true,
+            panel,
+            button_open,
+            button_closed,
+            border_active,
+            border_inactive,
+            placeholder_thumb,
         })
     }
 
@@ -398,6 +616,7 @@ impl<'a> Renderer<'a> {
             wgpu::Color { r: 0.925, g: 0.937, b: 0.949, a: 1.0 }
         };
         self.clear = color;
+        self.panel.write_color(&self.queue, if dark { [16, 23, 42, 255] } else { [226, 232, 240, 255] });
         if self.has_panorama {
             return;
         }
@@ -424,13 +643,135 @@ impl<'a> Renderer<'a> {
         );
     }
 
+    pub fn clear_previews(&mut self) {
+        self.previews.clear();
+        self.active_preview = 0;
+    }
+
+    pub fn set_preview_count(&mut self, count: usize) {
+        self.previews = (0..count).map(|_| None).collect();
+        self.active_preview = 0;
+    }
+
+    pub fn replace_preview(&mut self, index: usize, pixels: &[u8], width: u32, height: u32) -> Result<(), String> {
+        let expected = width as usize * height as usize * 4;
+        if width == 0 || height == 0 || pixels.len() != expected {
+            return Err(format!("缩略图尺寸不匹配：{} != {}", pixels.len(), expected));
+        }
+        if index >= self.previews.len() {
+            return Err(format!("缩略图索引越界：{index}"));
+        }
+        let texture = create_rgba_texture(&self.device, width, height, "preview thumbnail");
+        self.queue.write_texture(
+            wgpu::ImageCopyTexture {
+                texture: &texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            pixels,
+            wgpu::ImageDataLayout {
+                offset: 0,
+                bytes_per_row: Some(width * 4),
+                rows_per_image: Some(height),
+            },
+            wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+        );
+        let bind_group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: None,
+            layout: &self.preview_bind_group_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::Sampler(&self.preview_sampler),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(
+                        &texture.create_view(&wgpu::TextureViewDescriptor::default()),
+                    ),
+                },
+            ],
+        });
+        self.previews[index] = Some(PreviewTexture { texture, bind_group });
+        Ok(())
+    }
+
+    pub fn set_active_preview(&mut self, index: usize) {
+        if index < self.previews.len() {
+            self.active_preview = index;
+        }
+    }
+
+    pub fn set_previews_visible(&mut self, visible: bool) {
+        self.previews_visible = visible;
+    }
+
+    pub fn toggle_previews_visible(&mut self) {
+        self.previews_visible = !self.previews_visible;
+    }
+
+    fn preview_bar_height(&self) -> u32 {
+        if self.previews_visible && !self.previews.is_empty() {
+            PREVIEW_BAR_HEIGHT
+        } else {
+            COLLAPSED_BAR_HEIGHT
+        }
+    }
+
+    pub fn preview_hit_test(&self, x: f32, y: f32) -> PreviewAction {
+        let bar_height = self.preview_bar_height();
+        let main_height = self.height.saturating_sub(bar_height).max(1);
+        if y < main_height as f32 {
+            return PreviewAction::MainView;
+        }
+        if x < PREVIEW_BUTTON_WIDTH as f32 {
+            return PreviewAction::Toggle;
+        }
+        if !self.previews_visible || self.previews.is_empty() {
+            return PreviewAction::MainView;
+        }
+        let step = (THUMB_WIDTH + THUMB_GAP) as f32;
+        let offset = x - (PREVIEW_BUTTON_WIDTH + THUMB_MARGIN) as f32;
+        if offset < 0.0 {
+            return PreviewAction::MainView;
+        }
+        let index = (offset / step) as usize;
+        if index < self.previews.len() && offset - index as f32 * step <= THUMB_WIDTH as f32 {
+            PreviewAction::Select(index)
+        } else {
+            PreviewAction::MainView
+        }
+    }
+
+    fn draw_rect<'b>(
+        pass: &mut wgpu::RenderPass<'b>,
+        pipeline: &'b wgpu::RenderPipeline,
+        bind_group: &'b wgpu::BindGroup,
+        x: u32,
+        y: u32,
+        width: u32,
+        height: u32,
+    ) {
+        pass.set_viewport(x as f32, y as f32, width as f32, height as f32, 0.0, 1.0);
+        pass.set_pipeline(pipeline);
+        pass.set_bind_group(0, bind_group, &[]);
+        pass.draw(0..3, 0..1);
+    }
+
     pub fn render(&mut self, state: &mut ViewerState) -> Result<(), String> {
         state.tick_auto_rotate();
         if !state.dirty {
             return Ok(());
         }
 
-        let aspect = self.width as f32 / self.height.max(1) as f32;
+        let bar_height = self.preview_bar_height();
+        let main_height = self.height.saturating_sub(bar_height).max(1);
+        let aspect = self.width as f32 / main_height as f32;
         let uniforms = [state.yaw, state.pitch, state.fov, aspect];
         self.queue
             .write_buffer(&self.uniform_buffer, 0, bytemuck::cast_slice(&uniforms));
@@ -464,9 +805,73 @@ impl<'a> Renderer<'a> {
                 timestamp_writes: None,
                 occlusion_query_set: None,
             });
+            pass.set_viewport(0.0, 0.0, self.width as f32, main_height as f32, 0.0, 1.0);
             pass.set_pipeline(&self.pipeline);
             pass.set_bind_group(0, &self.bind_group, &[]);
             pass.draw(0..3, 0..1);
+
+            let bar_y = main_height;
+            Self::draw_rect(
+                &mut pass,
+                &self.preview_pipeline,
+                &self.panel.bind_group,
+                0,
+                bar_y,
+                self.width,
+                bar_height,
+            );
+            let button = if self.previews_visible && !self.previews.is_empty() {
+                &self.button_open.bind_group
+            } else {
+                &self.button_closed.bind_group
+            };
+            Self::draw_rect(
+                &mut pass,
+                &self.preview_pipeline,
+                button,
+                0,
+                bar_y,
+                PREVIEW_BUTTON_WIDTH.min(self.width),
+                bar_height,
+            );
+            if self.previews_visible && !self.previews.is_empty() {
+                let thumb_y = bar_y + (bar_height - THUMB_HEIGHT) / 2;
+                for (index, preview) in self.previews.iter().enumerate() {
+                    let x = PREVIEW_BUTTON_WIDTH
+                        + THUMB_MARGIN
+                        + index as u32 * (THUMB_WIDTH + THUMB_GAP);
+                    if x + THUMB_WIDTH > self.width {
+                        break;
+                    }
+                    let border = if index == self.active_preview {
+                        &self.border_active.bind_group
+                    } else {
+                        &self.border_inactive.bind_group
+                    };
+                    Self::draw_rect(
+                        &mut pass,
+                        &self.preview_pipeline,
+                        border,
+                        x,
+                        thumb_y,
+                        THUMB_WIDTH,
+                        THUMB_HEIGHT,
+                    );
+                    let thumbnail = preview
+                        .as_ref()
+                        .map(|value| &value.bind_group)
+                        .unwrap_or(&self.placeholder_thumb.bind_group);
+                    Self::draw_rect(
+                        &mut pass,
+                        &self.preview_pipeline,
+                        thumbnail,
+                        x + 2,
+                        thumb_y + 2,
+                        THUMB_WIDTH - 4,
+                        THUMB_HEIGHT - 4,
+                    );
+                }
+            }
         }
         self.queue.submit(Some(encoder.finish()));
         frame.present();

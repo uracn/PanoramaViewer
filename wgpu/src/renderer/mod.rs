@@ -1,6 +1,6 @@
 mod wgpu;
 
-pub use wgpu::{create_instance, Renderer};
+pub use wgpu::{create_instance, PreviewAction, Renderer};
 
 #[cfg(any(
     target_arch = "wasm32",

@@ -19,9 +19,18 @@ const overlayTitle = document.getElementById('overlay-title');
 const overlayMessage = document.getElementById('overlay-message');
 const overlayHint = document.getElementById('overlay-hint');
 const fullscreenBtn = document.getElementById('fullscreen');
+const openFolderBtn = document.getElementById('open-folder');
+const folderInput = document.getElementById('folder');
+const previewBar = document.getElementById('preview');
+const previewToggle = document.getElementById('preview-toggle');
+const previewList = document.getElementById('preview-list');
 
+const IMAGE_EXT = /\.(jpe?g|png|webp|hdr|exr)$/i;
 const pointers = new Map();
 let pinch = null;
+let folderFiles = [];
+let activePreviewIndex = -1;
+let previewUrls = [];
 
 function setStatus(text) {
   if (statusEl) statusEl.textContent = text;
@@ -134,6 +143,68 @@ async function loadFile(file) {
   }
 }
 
+function clearPreviews() {
+  for (const url of previewUrls) URL.revokeObjectURL(url);
+  previewUrls = [];
+  if (previewList) previewList.replaceChildren();
+  folderFiles = [];
+  activePreviewIndex = -1;
+}
+
+function setActivePreview(index) {
+  activePreviewIndex = index;
+  if (!previewList) return;
+  Array.from(previewList.children).forEach((node, i) => {
+    node.classList.toggle('is-active', i === index);
+  });
+}
+
+function setPreviewCollapsed(collapsed) {
+  if (!previewBar) return;
+  previewBar.classList.toggle('is-collapsed', collapsed);
+  if (previewToggle) {
+    previewToggle.textContent = collapsed ? '展开' : '收起';
+    previewToggle.setAttribute('aria-label', collapsed ? '展开预览' : '收起预览');
+  }
+}
+
+function renderPreviews(files) {
+  if (!previewList) return;
+  clearPreviews();
+  folderFiles = files;
+  files.forEach((file, index) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'preview-item';
+    button.title = file.name;
+    button.addEventListener('click', () => {
+      setActivePreview(index);
+      loadFile(file);
+    });
+    if (/\.(hdr|exr)$/i.test(file.name)) {
+      const label = document.createElement('span');
+      label.className = 'preview-name';
+      label.textContent = file.name;
+      button.appendChild(label);
+    } else {
+      const url = URL.createObjectURL(file);
+      previewUrls.push(url);
+      const img = document.createElement('img');
+      img.src = url;
+      img.alt = file.name;
+      img.addEventListener('error', () => {
+        img.remove();
+        const label = document.createElement('span');
+        label.className = 'preview-name';
+        label.textContent = file.name;
+        button.appendChild(label);
+      });
+      button.appendChild(img);
+    }
+    previewList.appendChild(button);
+  });
+}
+
 function firstTwoPointers() {
   const iterator = pointers.values();
   return [iterator.next().value, iterator.next().value];
@@ -190,7 +261,7 @@ function installEvents() {
 
   canvas.addEventListener('wheel', (event) => {
     event.preventDefault();
-    zoom_steps(-event.deltaY / 100);
+    zoom_steps(event.deltaY / 100);
   }, { passive: false });
 
   window.addEventListener('keydown', (event) => {
@@ -203,6 +274,9 @@ function installEvents() {
       case '-': case '_': zoom_steps(-1); break;
       case ' ': toggle_auto_rotate(); break;
       case 'r': case 'R': reset_view(); break;
+      case 'p': case 'P':
+        if (previewBar) setPreviewCollapsed(!previewBar.classList.contains('is-collapsed'));
+        break;
       default: return;
     }
     event.preventDefault();
@@ -212,6 +286,31 @@ function installEvents() {
     fileInput.addEventListener('change', () => {
       const file = fileInput.files && fileInput.files[0];
       if (file) loadFile(file);
+    });
+  }
+
+  if (openFolderBtn && folderInput) {
+    openFolderBtn.addEventListener('click', () => folderInput.click());
+    folderInput.addEventListener('change', async () => {
+      const files = Array.from(folderInput.files || [])
+        .filter((file) => IMAGE_EXT.test(file.name))
+        .sort((a, b) => a.webkitRelativePath.localeCompare(b.webkitRelativePath));
+      if (!files.length) {
+        setStatus('文件夹中没有支持的图片');
+        return;
+      }
+      renderPreviews(files);
+      setPreviewCollapsed(false);
+      setActivePreview(0);
+      await loadFile(files[0]);
+      setStatus(`${files.length} 张图片：${files[0].name}`);
+      folderInput.value = '';
+    });
+  }
+
+  if (previewToggle && previewBar) {
+    previewToggle.addEventListener('click', () => {
+      setPreviewCollapsed(!previewBar.classList.contains('is-collapsed'));
     });
   }
 

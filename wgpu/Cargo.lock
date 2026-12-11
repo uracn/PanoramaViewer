@@ -2828,6 +2828,7 @@ dependencies = [
  "wasm-bindgen-futures",
  "web-sys",
  "wgpu",
+ "windows",
  "winit",
  "winres",
 ]

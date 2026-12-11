@@ -13,7 +13,9 @@
   <header class="toolbar">
     <div class="brand">全景浏览器 <span class="tag">wgpu · WebGPU</span></div>
     <input id="file" type="file" accept=".jpg,.jpeg,.png,.webp,.hdr,.exr">
-    <span class="hint">拖拽/单指旋转 · 滚轮/双指缩放 · 方向键旋转 · 空格自动旋转 · R 重置</span>
+    <button id="open-folder" type="button">打开文件夹</button>
+    <input id="folder" type="file" webkitdirectory directory multiple hidden>
+    <span class="hint">拖拽/单指旋转 · 滚轮/双指缩放 · 方向键旋转 · 空格自动旋转 · R 重置 · P 收起预览</span>
     <span id="status" class="status">初始化中…</span>
   </header>
   <main class="stage">
@@ -27,6 +29,10 @@
     </div>
     <button id="fullscreen" class="fullscreen-btn" type="button" aria-label="进入全屏">全屏</button>
   </main>
+  <footer id="preview" class="preview">
+    <button id="preview-toggle" class="preview-toggle" type="button" aria-label="收起或展开预览">收起</button>
+    <div id="preview-list" class="preview-list"></div>
+  </footer>
   <script>
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker.register('./sw.js').catch((e) => console.warn('SW 注册失败', e));
