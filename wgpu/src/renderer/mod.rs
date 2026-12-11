@@ -1,6 +1,9 @@
+mod gallery_ui;
 mod wgpu;
 
-pub use wgpu::{create_instance, PreviewAction, Renderer};
+pub use wgpu::{
+    create_instance, CompareMode, GalleryMenuAction, GallerySort, PreviewAction, Renderer,
+};
 
 #[cfg(any(
     target_arch = "wasm32",

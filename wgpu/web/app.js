@@ -9,6 +9,13 @@ import init, {
   reset_view,
   toggle_auto_rotate,
   render_frame,
+  set_view_mode,
+  view_mode,
+  current_aspect,
+  upload_compare_rgba,
+  set_compare_mode,
+  compare_mode,
+  clear_compare,
 } from './wgpu_panorama.js';
 
 const canvas = document.getElementById('view');
@@ -24,6 +31,12 @@ const folderInput = document.getElementById('folder');
 const previewBar = document.getElementById('preview');
 const previewToggle = document.getElementById('preview-toggle');
 const previewList = document.getElementById('preview-list');
+const sortToggle = document.getElementById('sort-toggle');
+const modeToggle = document.getElementById('mode-toggle');
+const compareToggle = document.getElementById('compare-toggle');
+const galleryMenu = document.getElementById('gallery-menu');
+const menuDelete = document.getElementById('menu-delete');
+const menuCompare = document.getElementById('menu-compare');
 
 const IMAGE_EXT = /\.(jpe?g|png|webp|hdr|exr)$/i;
 const pointers = new Map();
@@ -31,9 +44,54 @@ let pinch = null;
 let folderFiles = [];
 let activePreviewIndex = -1;
 let previewUrls = [];
+let gallerySort = 'name';
+const modeOverrides = new Map();
+let currentKey = '';
+let currentName = '';
+let loadRequest = 0;
+let menuTargetFile = null;
 
 function setStatus(text) {
   if (statusEl) statusEl.textContent = text;
+}
+
+function fileKey(file) {
+  return file ? `${file.name}::${file.lastModified}` : '';
+}
+
+function sortedFiles(files) {
+  const copy = [...files];
+  if (gallerySort === 'time') {
+    copy.sort((a, b) => (b.lastModified - a.lastModified) || a.name.localeCompare(b.name, 'zh-CN'));
+  } else {
+    copy.sort((a, b) => a.name.localeCompare(b.name, 'zh-CN'));
+  }
+  return copy;
+}
+
+function isPanoramaAspect(aspect) {
+  return aspect >= 1.99 && aspect <= 2.01;
+}
+
+function syncModeButton() {
+  if (!modeToggle) return;
+  const photo = view_mode() === 1;
+  modeToggle.textContent = photo ? '照片' : '全景';
+  modeToggle.classList.add('is-on');
+  modeToggle.title = photo ? '当前：普通照片，点击切换全景' : '当前：全景，点击切换普通照片';
+}
+
+function applyModeFor(key) {
+  const fallback = isPanoramaAspect(current_aspect()) ? 0 : 1;
+  const mode = modeOverrides.has(key) ? modeOverrides.get(key) : fallback;
+  set_view_mode(mode);
+  syncModeButton();
+}
+
+function describeCurrent() {
+  const sortText = folderFiles.length ? (gallerySort === 'name' ? '按名称' : '按时间') : '';
+  const modeText = view_mode() === 1 ? '普通照片' : '全景';
+  return [sortText, modeText].filter(Boolean).join(' · ');
 }
 
 function setOverlay(kind, title, message, hint = '') {
@@ -94,22 +152,76 @@ function parsePanoUrl(value) {
   return url.toString();
 }
 
-async function loadBlob(blob, name) {
+async function decodeBlobRgba(blob) {
+  const bitmap = await createImageBitmap(blob);
+  const surface = new OffscreenCanvas(bitmap.width, bitmap.height);
+  const context = surface.getContext('2d');
+  context.drawImage(bitmap, 0, 0);
+  const imageData = context.getImageData(0, 0, bitmap.width, bitmap.height);
+  const pixels = new Uint8Array(imageData.data.buffer);
+  bitmap.close();
+  return { pixels, width: surface.width, height: surface.height };
+}
+
+async function loadCompareFile(file) {
+  try {
+    const decoded = await decodeBlobRgba(file);
+    upload_compare_rgba(decoded.pixels, decoded.width, decoded.height);
+    setStatus(`对比：${file.name} · ${compareLabel()}`);
+  } catch (error) {
+    setStatus('对比加载失败：' + (error && error.message ? error.message : String(error)));
+  }
+}
+
+function compareLabel() {
+  const mode = compare_mode();
+  return mode === 1 ? '分屏' : mode === 2 ? '叠加' : '关闭';
+}
+
+function syncCompareButton() {
+  if (!compareToggle) return;
+  const mode = compare_mode();
+  compareToggle.textContent = mode === 0 ? 'CMP' : mode === 1 ? '分屏' : '叠加';
+  compareToggle.classList.toggle('is-on', mode !== 0);
+  compareToggle.title = `对比：${compareLabel()}（点击切换）`;
+}
+
+async function loadBlob(blob, name, requestId) {
   const head = new Uint8Array(await blob.slice(0, 16).arrayBuffer());
   const isEXR = head[0] === 0x76 && head[1] === 0x2f && head[2] === 0x31 && head[3] === 0x01;
   const isHDR = /\.hdr$/i.test(name) || (head[0] === 0x23 && head[1] === 0x3f);
 
   if (isHDR || isEXR) {
     const bytes = new Uint8Array(await blob.arrayBuffer());
-    load_bytes(bytes, name);
+    if (requestId === undefined || requestId === loadRequest) load_bytes(bytes, name);
     return;
   }
 
   const bitmap = await createImageBitmap(blob);
+  if (requestId !== undefined && requestId !== loadRequest) {
+    bitmap.close();
+    return;
+  }
+
+  // 先用低分辨率位图快速呈现，避免大图 getImageData 期间主视图停留旧画面。
+  if (bitmap.width > 1600 || bitmap.height > 1600) {
+    const previewWidth = 1024;
+    const previewHeight = Math.round(bitmap.height * previewWidth / bitmap.width);
+    const quick = new OffscreenCanvas(previewWidth, previewHeight);
+    const quickContext = quick.getContext('2d');
+    quickContext.drawImage(bitmap, 0, 0, previewWidth, previewHeight);
+    const quickData = quickContext.getImageData(0, 0, previewWidth, previewHeight);
+    load_rgba(new Uint8Array(quickData.data.buffer), previewWidth, previewHeight);
+  }
+
   const surface = new OffscreenCanvas(bitmap.width, bitmap.height);
   const context = surface.getContext('2d');
   context.drawImage(bitmap, 0, 0);
   const imageData = context.getImageData(0, 0, bitmap.width, bitmap.height);
+  if (requestId !== undefined && requestId !== loadRequest) {
+    bitmap.close();
+    return;
+  }
   load_rgba(new Uint8Array(imageData.data.buffer), bitmap.width, bitmap.height);
   bitmap.close();
 }
@@ -117,14 +229,19 @@ async function loadBlob(blob, name) {
 async function loadPanorama(value, label) {
   setOverlay('loading', '正在加载全景', label || '准备图片…', '加载完成后即可拖拽查看');
   setStatus('加载中…');
+  const requestId = ++loadRequest;
   try {
     const url = parsePanoUrl(value);
     const response = await fetch(url);
     if (!response.ok) throw new Error('HTTP ' + response.status);
     const blob = await response.blob();
     const name = url.split('/').pop() || label || 'panorama';
-    await loadBlob(blob, name);
-    setStatus(label || url);
+    await loadBlob(blob, name, requestId);
+    if (requestId !== loadRequest) return;
+    currentKey = url;
+    currentName = label || name;
+    applyModeFor(currentKey);
+    setStatus(`${currentName} · ${describeCurrent()}`);
     setOverlay('none', '', '');
   } catch (error) {
     showLoadError(error);
@@ -134,9 +251,14 @@ async function loadPanorama(value, label) {
 async function loadFile(file) {
   setOverlay('loading', '正在读取图片', file.name, 'HDR/EXR 可能需要几秒');
   setStatus('读取中…');
+  const requestId = ++loadRequest;
   try {
-    await loadBlob(file, file.name);
-    setStatus(file.name);
+    await loadBlob(file, file.name, requestId);
+    if (requestId !== loadRequest) return;
+    currentKey = fileKey(file);
+    currentName = file.name;
+    applyModeFor(currentKey);
+    setStatus(`${currentName} · ${describeCurrent()}`);
     setOverlay('none', '', '');
   } catch (error) {
     showLoadError(error);
@@ -156,6 +278,7 @@ function setActivePreview(index) {
   if (!previewList) return;
   Array.from(previewList.children).forEach((node, i) => {
     node.classList.toggle('is-active', i === index);
+    if (i === index) node.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'nearest' });
   });
 }
 
@@ -168,11 +291,49 @@ function setPreviewCollapsed(collapsed) {
   }
 }
 
+function openGalleryMenu(x, y, file) {
+  if (!galleryMenu) return;
+  menuTargetFile = file;
+  galleryMenu.hidden = false;
+  const rect = galleryMenu.getBoundingClientRect();
+  const left = Math.min(x, window.innerWidth - rect.width - 8);
+  const top = Math.min(y, window.innerHeight - rect.height - 8);
+  galleryMenu.style.left = `${Math.max(8, left)}px`;
+  galleryMenu.style.top = `${Math.max(8, top)}px`;
+}
+
+function closeGalleryMenu() {
+  if (galleryMenu) galleryMenu.hidden = true;
+  menuTargetFile = null;
+}
+
+function removeGalleryFile(file) {
+  if (!file) return;
+  const index = folderFiles.findIndex((item) => fileKey(item) === fileKey(file));
+  if (index < 0) return;
+  folderFiles.splice(index, 1);
+  if (index === activePreviewIndex) {
+    activePreviewIndex = -1;
+    clear_compare();
+  } else if (activePreviewIndex > index) {
+    activePreviewIndex -= 1;
+  }
+  renderPreviews(folderFiles);
+  if (folderFiles.length) {
+    const next = Math.min(index, folderFiles.length - 1);
+    setActivePreview(next);
+    loadFile(folderFiles[next]);
+  } else {
+    setOverlay('none', '', '');
+  }
+  setStatus(`${file.name} 已从图库移除（浏览器无法删除磁盘文件）`);
+}
+
 function renderPreviews(files) {
   if (!previewList) return;
   clearPreviews();
-  folderFiles = files;
-  files.forEach((file, index) => {
+  folderFiles = sortedFiles(files);
+  folderFiles.forEach((file, index) => {
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'preview-item';
@@ -180,6 +341,10 @@ function renderPreviews(files) {
     button.addEventListener('click', () => {
       setActivePreview(index);
       loadFile(file);
+    });
+    button.addEventListener('contextmenu', (event) => {
+      event.preventDefault();
+      openGalleryMenu(event.clientX, event.clientY, file);
     });
     if (/\.(hdr|exr)$/i.test(file.name)) {
       const label = document.createElement('span');
@@ -261,7 +426,7 @@ function installEvents() {
 
   canvas.addEventListener('wheel', (event) => {
     event.preventDefault();
-    zoom_steps(event.deltaY / 100);
+    zoom_steps(-event.deltaY / 100);
   }, { passive: false });
 
   window.addEventListener('keydown', (event) => {
@@ -292,9 +457,9 @@ function installEvents() {
   if (openFolderBtn && folderInput) {
     openFolderBtn.addEventListener('click', () => folderInput.click());
     folderInput.addEventListener('change', async () => {
-      const files = Array.from(folderInput.files || [])
-        .filter((file) => IMAGE_EXT.test(file.name))
-        .sort((a, b) => a.webkitRelativePath.localeCompare(b.webkitRelativePath));
+      const files = sortedFiles(
+        Array.from(folderInput.files || []).filter((file) => IMAGE_EXT.test(file.name))
+      );
       if (!files.length) {
         setStatus('文件夹中没有支持的图片');
         return;
@@ -303,7 +468,7 @@ function installEvents() {
       setPreviewCollapsed(false);
       setActivePreview(0);
       await loadFile(files[0]);
-      setStatus(`${files.length} 张图片：${files[0].name}`);
+      setStatus(`${files.length} 张图片：${files[0].name} · ${describeCurrent()}`);
       folderInput.value = '';
     });
   }
@@ -312,6 +477,73 @@ function installEvents() {
     previewToggle.addEventListener('click', () => {
       setPreviewCollapsed(!previewBar.classList.contains('is-collapsed'));
     });
+  }
+
+  if (sortToggle) {
+    sortToggle.addEventListener('click', () => {
+      gallerySort = gallerySort === 'name' ? 'time' : 'name';
+      sortToggle.textContent = gallerySort === 'name' ? '名称' : '时间';
+      const activeFile = folderFiles[activePreviewIndex];
+      renderPreviews(folderFiles);
+      if (activeFile) {
+        const index = folderFiles.findIndex((file) => fileKey(file) === fileKey(activeFile));
+        if (index >= 0) setActivePreview(index);
+      }
+      setStatus(`${folderFiles.length} 张图片 · ${describeCurrent()}`);
+    });
+  }
+
+  if (modeToggle) {
+    modeToggle.addEventListener('click', () => {
+      const next = view_mode() === 1 ? 0 : 1;
+      if (currentKey) modeOverrides.set(currentKey, next);
+      set_view_mode(next);
+      syncModeButton();
+      setStatus(`${currentName} · ${describeCurrent()}`);
+    });
+  }
+
+  if (compareToggle) {
+    compareToggle.addEventListener('click', () => {
+      const next = (compare_mode() + 1) % 3;
+      set_compare_mode(next);
+      syncCompareButton();
+      setStatus(`对比：${compareLabel()}`);
+    });
+  }
+
+  if (menuDelete) {
+    menuDelete.addEventListener('click', () => {
+      const file = menuTargetFile;
+      closeGalleryMenu();
+      removeGalleryFile(file);
+    });
+  }
+  if (menuCompare) {
+    menuCompare.addEventListener('click', async () => {
+      const file = menuTargetFile;
+      closeGalleryMenu();
+      if (!file) return;
+      if (compare_mode() === 0) set_compare_mode(1);
+      await loadCompareFile(file);
+      syncCompareButton();
+    });
+  }
+  document.addEventListener('click', (event) => {
+    if (galleryMenu && !galleryMenu.hidden && !galleryMenu.contains(event.target)) {
+      closeGalleryMenu();
+    }
+  });
+  document.addEventListener('contextmenu', (event) => {
+    if (!event.target.closest?.('.preview-item')) closeGalleryMenu();
+  });
+
+  if (previewList) {
+    previewList.addEventListener('wheel', (event) => {
+      if (Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
+      previewList.scrollLeft += event.deltaY;
+      event.preventDefault();
+    }, { passive: false });
   }
 
   if (fullscreenBtn) {
@@ -357,6 +589,7 @@ async function main() {
   }
 
   installEvents();
+  syncCompareButton();
   resize_viewer(canvas.clientWidth, canvas.clientHeight);
   startFrameLoop();
 

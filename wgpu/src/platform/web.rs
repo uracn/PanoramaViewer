@@ -3,8 +3,11 @@ use std::cell::RefCell;
 use wasm_bindgen::{prelude::*, JsCast};
 use web_sys::HtmlCanvasElement;
 
-use crate::core::{decode::decode_rgba, state::ViewerState};
-use crate::renderer::{create_instance, create_surface, Renderer};
+use crate::core::{
+    decode::decode_rgba,
+    state::{ViewMode, ViewerState},
+};
+use crate::renderer::{create_instance, create_surface, CompareMode, Renderer};
 
 thread_local! {
     static STATE: RefCell<ViewerState> = RefCell::new(ViewerState::default());
@@ -74,8 +77,86 @@ fn upload(pixels: Vec<u8>, width: u32, height: u32) -> Result<(), JsValue> {
             .upload_rgba(&pixels, width, height)
             .map_err(js_error)
     })?;
+    STATE.with(|slot| {
+        let mut state = slot.borrow_mut();
+        state.set_mode(ViewMode::for_aspect(width, height));
+        state.dirty = true;
+    });
+    Ok(())
+}
+
+#[wasm_bindgen]
+pub fn upload_compare_rgba(data: &[u8], width: u32, height: u32) -> Result<(), JsValue> {
+    RENDERER.with(|slot| {
+        let mut slot = slot.borrow_mut();
+        let renderer = slot
+            .as_mut()
+            .ok_or_else(|| js_error("渲染器尚未初始化"))?;
+        renderer
+            .upload_compare_rgba(data, width, height)
+            .map_err(js_error)
+    })?;
     STATE.with(|slot| slot.borrow_mut().dirty = true);
     Ok(())
+}
+
+#[wasm_bindgen]
+pub fn set_compare_mode(mode: u32) {
+    let mode = match mode {
+        1 => CompareMode::Split,
+        2 => CompareMode::Overlay,
+        _ => CompareMode::Off,
+    };
+    RENDERER.with(|slot| {
+        if let Some(renderer) = slot.borrow_mut().as_mut() {
+            renderer.set_compare_mode(mode);
+        }
+    });
+    STATE.with(|slot| slot.borrow_mut().dirty = true);
+}
+
+#[wasm_bindgen]
+pub fn compare_mode() -> u32 {
+    RENDERER.with(|slot| {
+        slot.borrow()
+            .as_ref()
+            .map(|renderer| match renderer.compare_mode() {
+                CompareMode::Off => 0,
+                CompareMode::Split => 1,
+                CompareMode::Overlay => 2,
+            })
+            .unwrap_or(0)
+    })
+}
+
+#[wasm_bindgen]
+pub fn clear_compare() {
+    RENDERER.with(|slot| {
+        if let Some(renderer) = slot.borrow_mut().as_mut() {
+            renderer.clear_compare();
+        }
+    });
+    STATE.with(|slot| slot.borrow_mut().dirty = true);
+}
+
+#[wasm_bindgen]
+pub fn set_view_mode(mode: u32) {
+    STATE.with(|slot| slot.borrow_mut().set_mode(ViewMode::from_u32(mode)));
+}
+
+#[wasm_bindgen]
+pub fn view_mode() -> u32 {
+    STATE.with(|slot| slot.borrow().mode.as_u32())
+}
+
+#[wasm_bindgen]
+pub fn current_aspect() -> f32 {
+    RENDERER.with(|slot| {
+        slot.borrow()
+            .as_ref()
+            .map(|renderer| renderer.image_aspect())
+            .unwrap_or(1.0)
+    })
 }
 
 #[wasm_bindgen]

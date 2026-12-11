@@ -1,6 +1,12 @@
 /* tslint:disable */
 /* eslint-disable */
 
+export function clear_compare(): void;
+
+export function compare_mode(): number;
+
+export function current_aspect(): number;
+
 export function drag_by(dx: number, dy: number): void;
 
 export function init_viewer(canvas_id: string): Promise<void>;
@@ -15,7 +21,15 @@ export function reset_view(): void;
 
 export function resize_viewer(width: number, height: number): void;
 
+export function set_compare_mode(mode: number): void;
+
+export function set_view_mode(mode: number): void;
+
 export function toggle_auto_rotate(): void;
+
+export function upload_compare_rgba(data: Uint8Array | number[], width: number, height: number): void;
+
+export function view_mode(): number;
 
 export function zoom_by_ratio(ratio: number): void;
 
@@ -25,6 +39,9 @@ export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembl
 
 export interface InitOutput {
     readonly memory: WebAssembly.Memory;
+    readonly clear_compare: () => void;
+    readonly compare_mode: () => number;
+    readonly current_aspect: () => number;
     readonly drag_by: (a: number, b: number) => void;
     readonly init_viewer: (a: number, b: number) => any;
     readonly load_bytes: (a: number, b: number, c: number, d: number, e: number) => void;
@@ -32,13 +49,17 @@ export interface InitOutput {
     readonly render_frame: (a: number) => void;
     readonly reset_view: () => void;
     readonly resize_viewer: (a: number, b: number) => void;
+    readonly set_compare_mode: (a: number) => void;
+    readonly set_view_mode: (a: number) => void;
     readonly toggle_auto_rotate: () => void;
+    readonly upload_compare_rgba: (a: number, b: number, c: number, d: number, e: number) => void;
+    readonly view_mode: () => number;
     readonly zoom_by_ratio: (a: number) => void;
     readonly zoom_steps: (a: number) => void;
-    readonly __wasm_bindgen_func_elem_1990: (a: number, b: number, c: number, d: any) => void;
-    readonly __wasm_bindgen_func_elem_1992: (a: number, b: number, c: any, d: any) => void;
-    readonly __wasm_bindgen_func_elem_441: (a: number, b: number, c: any) => void;
-    readonly __wasm_bindgen_func_elem_441_13: (a: number, b: number, c: any) => void;
+    readonly __wasm_bindgen_func_elem_2057: (a: number, b: number, c: number, d: any) => void;
+    readonly __wasm_bindgen_func_elem_2059: (a: number, b: number, c: any, d: any) => void;
+    readonly __wasm_bindgen_func_elem_506: (a: number, b: number, c: any) => void;
+    readonly __wasm_bindgen_func_elem_506_20: (a: number, b: number, c: any) => void;
     readonly __wbindgen_export: (a: number, b: number) => number;
     readonly __wbindgen_export2: (a: number, b: number, c: number, d: number) => number;
     readonly __wbindgen_export3: (a: number, b: number, c: number) => void;

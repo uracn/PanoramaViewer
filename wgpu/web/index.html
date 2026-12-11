@@ -15,7 +15,7 @@
     <input id="file" type="file" accept=".jpg,.jpeg,.png,.webp,.hdr,.exr">
     <button id="open-folder" type="button">打开文件夹</button>
     <input id="folder" type="file" webkitdirectory directory multiple hidden>
-    <span class="hint">拖拽/单指旋转 · 滚轮/双指缩放 · 方向键旋转 · 空格自动旋转 · R 重置 · P 收起预览</span>
+    <span class="hint">拖拽/单指：旋转或平移 · 滚轮/双指缩放 · 空格自动旋转 · R 重置 · P 收起预览</span>
     <span id="status" class="status">初始化中…</span>
   </header>
   <main class="stage">
@@ -31,8 +31,17 @@
   </main>
   <footer id="preview" class="preview">
     <button id="preview-toggle" class="preview-toggle" type="button" aria-label="收起或展开预览">收起</button>
+    <div class="preview-controls">
+      <button id="sort-toggle" class="preview-control is-on" type="button" aria-label="切换画廊排序">名称</button>
+      <button id="mode-toggle" class="preview-control" type="button" aria-label="切换显示模式">全景</button>
+      <button id="compare-toggle" class="preview-control" type="button" aria-label="切换对比模式">CMP</button>
+    </div>
     <div id="preview-list" class="preview-list"></div>
   </footer>
+  <div id="gallery-menu" class="gallery-menu" hidden>
+    <button id="menu-delete" class="gallery-menu-item" type="button">删除</button>
+    <button id="menu-compare" class="gallery-menu-item" type="button">对比</button>
+  </div>
   <script>
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker.register('./sw.js').catch((e) => console.warn('SW 注册失败', e));

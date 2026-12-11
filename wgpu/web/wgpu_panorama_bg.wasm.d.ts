@@ -1,6 +1,9 @@
 /* tslint:disable */
 /* eslint-disable */
 export const memory: WebAssembly.Memory;
+export const clear_compare: () => void;
+export const compare_mode: () => number;
+export const current_aspect: () => number;
 export const drag_by: (a: number, b: number) => void;
 export const init_viewer: (a: number, b: number) => any;
 export const load_bytes: (a: number, b: number, c: number, d: number, e: number) => void;
@@ -8,13 +11,17 @@ export const load_rgba: (a: number, b: number, c: number, d: number, e: number) 
 export const render_frame: (a: number) => void;
 export const reset_view: () => void;
 export const resize_viewer: (a: number, b: number) => void;
+export const set_compare_mode: (a: number) => void;
+export const set_view_mode: (a: number) => void;
 export const toggle_auto_rotate: () => void;
+export const upload_compare_rgba: (a: number, b: number, c: number, d: number, e: number) => void;
+export const view_mode: () => number;
 export const zoom_by_ratio: (a: number) => void;
 export const zoom_steps: (a: number) => void;
-export const __wasm_bindgen_func_elem_1990: (a: number, b: number, c: number, d: any) => void;
-export const __wasm_bindgen_func_elem_1992: (a: number, b: number, c: any, d: any) => void;
-export const __wasm_bindgen_func_elem_441: (a: number, b: number, c: any) => void;
-export const __wasm_bindgen_func_elem_441_13: (a: number, b: number, c: any) => void;
+export const __wasm_bindgen_func_elem_2057: (a: number, b: number, c: number, d: any) => void;
+export const __wasm_bindgen_func_elem_2059: (a: number, b: number, c: any, d: any) => void;
+export const __wasm_bindgen_func_elem_506: (a: number, b: number, c: any) => void;
+export const __wasm_bindgen_func_elem_506_20: (a: number, b: number, c: any) => void;
 export const __wbindgen_export: (a: number, b: number) => number;
 export const __wbindgen_export2: (a: number, b: number, c: number, d: number) => number;
 export const __wbindgen_export3: (a: number, b: number, c: number) => void;
